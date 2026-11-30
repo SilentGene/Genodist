@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# GenoDist main workflow. Run through the `genodist` CLI, which supplies
+# --configfile (mode, input_type, genomes) and --directory (the output dir).
+
+from snakemake.utils import min_version
+
+min_version("9.0")
+
+
+include: "rules/common.smk"
+
+
+if MODE == "ani":
+
+    include: "rules/ani.smk"
+
+elif MODE == "aai":
+
+    include: "rules/aai.smk"
+
+
+# Must live in the main Snakefile: Snakemake ignores default targets defined in included files.
+rule all:
+    input:
+        FINAL_OUTPUTS,

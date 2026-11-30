@@ -31,7 +31,7 @@ Homepage = "https://github.com/SilentGene/Genodist"
 Issues = "https://github.com/SilentGene/Genodist/issues"
 
 [project.scripts]
-genodist = "genodist.genodist:main"
+genodist = "genodist.cli:app"
 
 # ---------------------------------------------------------------- hatch ----
 [tool.hatch.build.targets.wheel]
@@ -75,3 +75,13 @@ genodist = { path = ".", editable = true }
 
 [tool.pixi.tasks]
 test = "pytest"
+fetch-testdata = "python tests/data/fetch_testdata.py"
+
+# ---------------------------------------------------------------- pytest ---
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "workflow: runs the Snakemake workflow on the synthetic genomes (needs blast/prodigal)",
+    "realdata: runs on the downloaded NCBI test genomes (pixi run fetch-testdata)",
+]

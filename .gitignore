@@ -18,3 +18,7 @@ dist/
 
 # pixi environments (pixi.lock IS committed)
 .pixi/
+
+# Test genomes downloaded by tests/data/fetch_testdata.py
+tests/data/genomes/
+tests/data/proteins/

@@ -49,16 +49,27 @@ genodist --help
 ## 📖 Usage
 
 ```bash
-# AAI calculation
-genodist aai -p proteins_folder -o output_folder -t 8 -e faa # from protein sequences
-genodist aai -g genome_folder -o output_folder -t 8 -e fa  # from genome sequences
+# ANI from genome sequences
+genodist ani -g genome_folder -o output_folder
 
-# ANI calculation
-genodist ani -i genome_folder -o output_folder -t 8 -e fa  # from genome sequences
+# AAI from genome sequences (genes predicted with Prodigal) or from protein sequences
+genodist aai -g genome_folder -o output_folder
+genodist aai -p protein_folder -o output_folder
+
+# Common options
+#   -x/--ext       input file extension (default: auto-detected, e.g. fna/fa/fasta or faa)
+#   -t/--threads   CPU cores (default: all cores available to the job, honouring PBS/Slurm allocations)
+#   -n/--dry-run   show the jobs that would run
+#   -v/--verbose   print the shell command of each job
+genodist ani --help
+
+# Extra Snakemake options go after "--"
+genodist ani -g genome_folder -o output_folder -- --forceall
 ```
 
-> [!NOTE]
-> If no threading option (`-t`/`--threads`) is provided, GenoDist will automatically use all available CPU cores.
+Each input file is one genome; its name without the extension is used as the genome name.
+Re-running the same command resumes an interrupted analysis. Intermediate files are kept in
+`output_folder/intermediate/` and logs in `output_folder/logs/`.
 
 ## 📄 License
 

@@ -1,0 +1,19 @@
+# Test genomes for GenoDist (NCBI RefSeq, complete genomes).
+# Downloaded by tests/data/fetch_testdata.py into tests/data/genomes/ (*.fna) and tests/data/proteins/ (*.faa).
+# Levels: 3 strains of one species / 12 species of genus Chlamydia (Chlamydiaceae) / 3 other Chlamydiales families.
+name	accession	organism	family
+Ctrachomatis_D_UW3	GCF_000008725.1	Chlamydia trachomatis D/UW-3/CX	Chlamydiaceae
+Ctrachomatis_A_HAR13	GCF_000012125.1	Chlamydia trachomatis A/HAR-13	Chlamydiaceae
+Ctrachomatis_L2_434	GCF_000068585.1	Chlamydia trachomatis L2/434/Bu	Chlamydiaceae
+Cmuridarum_Nigg	GCF_000006685.1	Chlamydia muridarum Nigg	Chlamydiaceae
+Csuis	GCF_900149385.2	Chlamydia suis	Chlamydiaceae
+Cpneumoniae_TW183	GCF_000007205.1	Chlamydia pneumoniae TW-183	Chlamydiaceae
+Cpecorum_MarsBar	GCF_020549965.1	Chlamydia pecorum MC/MarsBar_2018	Chlamydiaceae
+Cpsittaci_6BC	GCF_000204255.1	Chlamydia psittaci 6BC	Chlamydiaceae
+Cabortus_NL2354	GCF_040235295.1	Chlamydia abortus NL2354-2D	Chlamydiaceae
+Cfelis_FeC56	GCF_000009945.1	Chlamydia felis Fe/C-56	Chlamydiaceae
+Ccaviae_GPIC	GCF_000007605.1	Chlamydia caviae GPIC	Chlamydiaceae
+Cgallinacea_08-1274	GCF_000471025.2	Chlamydia gallinacea 08-1274/3	Chlamydiaceae
+Pamoebophila_UWE25	GCF_000011565.2	Candidatus Protochlamydia amoebophila UWE25	Parachlamydiaceae
+Snegevensis_Z	GCF_000237205.1	Simkania negevensis Z	Simkaniaceae
+Wchondrophila_WSU86	GCF_000092785.1	Waddlia chondrophila WSU 86-1044	Waddliaceae

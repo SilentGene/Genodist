@@ -5,13 +5,17 @@ Qin et al. (2014) J Bacteriol 196:2210-2215, doi:10.1128/JB.01688-14:
 
 * a protein of the query genome is *conserved* if it has at least one BLASTP hit in the
   other genome with e-value < 1e-5, sequence identity > 40 % and an alignable region
-  > 50 % of the query protein length (``(qend - qstart + 1) / qlen``);
+  > 50 % of the query protein length;
 * POCP = (C1 + C2) / (T1 + T2) x 100, where C1 is the number of conserved proteins of
   genome 1 when searched against genome 2 (and vice versa for C2), and T1, T2 are the
   total numbers of proteins in the two genomes.
 
 POCP is symmetric. Qin et al. proposed ~50 % as a genus boundary.
-The thresholds are strict inequalities, as in the paper.
+The thresholds are strict inequalities, as in the paper. The "alignable region" is taken as
+the BLAST alignment length (``length``, gaps included) relative to ``qlen``, as in POCP-nf
+(https://github.com/hoelzer/pocp), the most widely used implementation, so that results are
+directly comparable. (AAI instead uses the query span ``qend - qstart + 1``, as CompareM does;
+the two definitions changed the verdict of 12 of 21,307 hits on the test genomes.)
 """
 
 import math
@@ -59,7 +63,7 @@ def conserved_proteins(
             c = line.rstrip("\n").split("\t")
             if len(c) < 14 or c[0] in conserved:
                 continue
-            coverage = (int(c[7]) - int(c[6]) + 1) * 100.0 / int(c[12])
+            coverage = int(c[3]) * 100.0 / int(c[12])  # alignment length / query length (POCP-nf)
             if float(c[10]) < max_evalue and float(c[2]) > min_identity and coverage > min_coverage:
                 conserved.add(c[0])
     return conserved

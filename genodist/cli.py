@@ -19,7 +19,7 @@ console = Console(stderr=True)
 
 app = typer.Typer(
     name="genodist",
-    help="GenoDist: genomic distances among multiple genomes (ANI, AAI, ...).\n\n"
+    help="GenoDist: genomic distances among multiple genomes (ANI, AAI, POCP, ...).\n\n"
     "Extra Snakemake options can be passed after '--', e.g. [bold]genodist ani ... -- --forceall[/bold]",
     no_args_is_help=True,
     add_completion=False,
@@ -167,7 +167,7 @@ def ani(
     )  # fmt: skip
 
 
-class AaiProgram(str, Enum):
+class SearchProgram(str, Enum):
     blast = "blast"
     diamond = "diamond"
 
@@ -182,65 +182,124 @@ class DiamondSensitivity(str, Enum):
     ultra_sensitive = "ultra-sensitive"
 
 
+# Options shared by the protein-based commands (aai, pocp)
+ProteinGenomesOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "-g", "--genomes", help="Directory of genome FASTA files (genes predicted with Prodigal).",
+        file_okay=False, resolve_path=True, show_default=False,
+    ),
+]  # fmt: skip
+ProteinsOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "-p", "--proteins", help="Directory of protein FASTA files.",
+        file_okay=False, resolve_path=True, show_default=False,
+    ),
+]  # fmt: skip
+ProgramOpt = Annotated[SearchProgram, typer.Option("--program", help="Protein search program.")]
+SensitivityOpt = Annotated[
+    DiamondSensitivity, typer.Option("--sensitivity", help="DIAMOND sensitivity mode (only with --program diamond).")
+]
+MinIdentityOpt = Annotated[float, typer.Option("--min-identity", min=0, max=100, help="Minimum % identity of a hit.")]
+MinCoverageOpt = Annotated[
+    float, typer.Option("--min-coverage", min=0, max=100, help="Minimum % of the query protein covered by a hit.")
+]
+EvalueOpt = Annotated[float, typer.Option("--evalue", min=0, help="Maximum e-value of a hit.")]
+
+
+def _protein_inputs(genomes: Path | None, proteins: Path | None, ext: str | None) -> tuple[dict, str, str]:
+    """Resolve -g/-p into (genomes found, input_type, description)."""
+    if (genomes is None) == (proteins is None):
+        _fail("Give exactly one of --genomes or --proteins.")
+    try:
+        if genomes is not None:
+            return discover(genomes, ext, DNA_EXTS), "dna", f"{genomes} (genomes)"
+        return discover(proteins, ext, PROTEIN_EXTS), "protein", f"{proteins} (proteins)"
+    except InputError as e:
+        _fail(str(e))
+        raise  # unreachable; keeps type checkers happy
+
+
+def _search_summary(program: SearchProgram, sensitivity: DiamondSensitivity) -> str:
+    return program.value + (f" ({sensitivity.value})" if program is SearchProgram.diamond else "")
+
+
 @app.command(context_settings=PASSTHROUGH)
 def aai(
     ctx: typer.Context,
     output: OutputOpt,
-    genomes: Annotated[
-        Path | None,
-        typer.Option(
-            "-g", "--genomes", help="Directory of genome FASTA files (genes predicted with Prodigal).",
-            file_okay=False, resolve_path=True, show_default=False,
-        ),
-    ] = None,
-    proteins: Annotated[
-        Path | None,
-        typer.Option(
-            "-p", "--proteins", help="Directory of protein FASTA files.",
-            file_okay=False, resolve_path=True, show_default=False,
-        ),
-    ] = None,
-    program: Annotated[
-        AaiProgram, typer.Option("--program", help="Protein search program.")
-    ] = AaiProgram.blast,
-    sensitivity: Annotated[
-        DiamondSensitivity, typer.Option("--sensitivity", help="DIAMOND sensitivity mode (only with --program diamond).")
-    ] = DiamondSensitivity.very_sensitive,
-    min_identity: Annotated[
-        float, typer.Option("--min-identity", min=0, max=100, help="Minimum % identity of a hit.")
-    ] = 30.0,
-    min_coverage: Annotated[
-        float, typer.Option("--min-coverage", min=0, max=100, help="Minimum % of the query protein covered by a hit.")
-    ] = 70.0,
-    evalue: Annotated[float, typer.Option("--evalue", min=0, help="Maximum e-value of a hit.")] = 1e-5,
+    genomes: ProteinGenomesOpt = None,
+    proteins: ProteinsOpt = None,
+    program: ProgramOpt = SearchProgram.blast,
+    sensitivity: SensitivityOpt = DiamondSensitivity.very_sensitive,
+    min_identity: MinIdentityOpt = 30.0,
+    min_coverage: MinCoverageOpt = 70.0,
+    evalue: EvalueOpt = 1e-5,
     ext: ExtOpt = None,
     threads: ThreadsOpt = None,
     dry_run: DryRunOpt = False,
     verbose: VerboseOpt = False,
 ) -> None:
-    """Average Amino-acid Identity from reciprocal best hits (blastp or DIAMOND)."""
-    if (genomes is None) == (proteins is None):
-        _fail("Give exactly one of --genomes or --proteins.")
-    try:
-        if genomes is not None:
-            found, input_type, src = discover(genomes, ext, DNA_EXTS), "dna", genomes
-        else:
-            found, input_type, src = discover(proteins, ext, PROTEIN_EXTS), "protein", proteins
-    except InputError as e:
-        _fail(str(e))
+    """Average Amino-acid Identity from reciprocal best hits (CompareM-style; blastp or DIAMOND)."""
+    found, input_type, src = _protein_inputs(genomes, proteins, ext)
     _execute(
         ctx, "aai", input_type, found, output, threads, dry_run, verbose,
         summary={
-            "Input": f"{src} ({'proteins' if input_type == 'protein' else 'genomes'})",
-            "Program": program.value + (f" ({sensitivity.value})" if program is AaiProgram.diamond else ""),
+            "Input": src,
+            "Program": _search_summary(program, sensitivity),
             "Thresholds": f"identity >= {min_identity}%, coverage >= {min_coverage}%, e-value <= {evalue:g}",
         },
         results=["AAI_results.tsv", "AAI_matrix.tsv", "AAI_heatmap.pdf"],
         options={
-            "aai_program": program.value,
+            "search_program": program.value,
             "diamond_sensitivity": sensitivity.value,
+            "search_evalue": evalue,
             "aai_min_identity": min_identity,
             "aai_min_coverage": min_coverage,
-            "aai_evalue": evalue,
+        },
+    )  # fmt: skip
+
+
+@app.command(context_settings=PASSTHROUGH)
+def pocp(
+    ctx: typer.Context,
+    output: OutputOpt,
+    genomes: ProteinGenomesOpt = None,
+    proteins: ProteinsOpt = None,
+    program: ProgramOpt = SearchProgram.blast,
+    sensitivity: SensitivityOpt = DiamondSensitivity.very_sensitive,
+    min_identity: Annotated[
+        float, typer.Option("--min-identity", min=0, max=100, help="A hit must have identity > this %.")
+    ] = 40.0,
+    min_coverage: Annotated[
+        float,
+        typer.Option(
+            "--min-coverage", min=0, max=100, help="A hit's alignment length must be > this % of the query length."
+        ),
+    ] = 50.0,
+    evalue: Annotated[float, typer.Option("--evalue", min=0, help="A hit must have e-value < this.")] = 1e-5,
+    ext: ExtOpt = None,
+    threads: ThreadsOpt = None,
+    dry_run: DryRunOpt = False,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Percentage Of Conserved Proteins (Qin et al. 2014; ~50% suggests the genus boundary)."""
+    found, input_type, src = _protein_inputs(genomes, proteins, ext)
+    _execute(
+        ctx, "pocp", input_type, found, output, threads, dry_run, verbose,
+        summary={
+            "Input": src,
+            "Program": _search_summary(program, sensitivity),
+            "Thresholds": f"identity > {min_identity}%, coverage > {min_coverage}%, e-value < {evalue:g}",
+        },
+        results=["POCP_results.tsv", "POCP_matrix.tsv", "POCP_heatmap.pdf"],
+        options={
+            "search_program": program.value,
+            "diamond_sensitivity": sensitivity.value,
+            "search_evalue": evalue,
+            "pocp_min_identity": min_identity,
+            "pocp_min_coverage": min_coverage,
+            "pocp_max_evalue": evalue,
         },
     )  # fmt: skip

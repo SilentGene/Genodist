@@ -7,6 +7,7 @@
 ## 📝 STILL IN PROGRESS
 - [x] ANI
 - [x] AAI
+- [x] POCP
 - [ ] 16S rRNA
 - [ ] Housekeeping genes - GTDB
 - [ ] Housekeeping genes - Conserved COGs across the tree of life
@@ -58,6 +59,9 @@ genodist aai -g genome_folder -o output_folder
 genodist aai -p protein_folder -o output_folder
 genodist aai -p protein_folder -o output_folder --program diamond   # much faster
 
+# POCP (percentage of conserved proteins), from genomes or proteins
+genodist pocp -p protein_folder -o output_folder
+
 # Common options
 #   -x/--ext       input file extension (default: auto-detected, e.g. fna/fa/fasta or faa)
 #   -t/--threads   CPU cores (default: all cores available to the job, honouring PBS/Slurm allocations)
@@ -92,6 +96,20 @@ or DIAMOND (`--program diamond`, see `--sensitivity`).
 
 Outputs: `AAI_results.tsv` (genome1, genome2, AAI, SD, orthologs, proteins1, proteins2,
 OF = orthologs / min(proteins1, proteins2) × 100), `AAI_matrix.tsv` and `AAI_heatmap.pdf`.
+
+### POCP
+
+POCP follows Qin et al. (2014, *J Bacteriol* 196:2210): a protein is *conserved* if it has a BLASTP hit
+in the other genome with e-value < 1e-5, identity > 40% and an alignable region > 50% of its length;
+POCP = (C1 + C2) / (T1 + T2) × 100, where C are conserved and T total proteins. Values around 50%
+were proposed as a genus boundary. As in [POCP-nf](https://github.com/hoelzer/pocp), the alignable
+region is the BLAST alignment length relative to the query length, so results are directly comparable
+with POCP-nf. `--program diamond` is available for speed (results differ by
+< 1 POCP point on the test genomes). Running `genodist aai` and `genodist pocp` into the same output
+directory with the same search settings reuses the protein searches.
+
+Outputs: `POCP_results.tsv` (genome1, genome2, POCP, conserved1, conserved2, proteins1, proteins2),
+`POCP_matrix.tsv` and `POCP_heatmap.pdf`.
 Re-running the same command resumes an interrupted analysis. Intermediate files are kept in
 `output_folder/intermediate/` and logs in `output_folder/logs/`.
 

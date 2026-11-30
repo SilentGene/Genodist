@@ -102,3 +102,26 @@ def test_aai_blast(tmp_path):
     for pair, (exp_aai, _) in expected.items():
         assert aai[pair] == pytest.approx(exp_aai, abs=2.0), pair
     assert aai[SAME_GENUS] > aai[("Ctrachomatis_D_UW3", "Wchondrophila_WSU86")]
+
+
+def read_pocp_reference(path):
+    out = {}
+    with open(path) as fh:
+        rows = [line for line in fh if not line.startswith("#")]
+    for r in csv.DictReader(rows, delimiter="\t"):
+        out[(r["genome1"], r["genome2"])] = out[(r["genome2"], r["genome1"])] = float(r["POCP"])
+    return out
+
+
+@pytest.mark.parametrize(("program", "tolerance"), [("blast", 0.01), ("diamond", 1.0)])
+def test_pocp_matches_reference(tmp_path, program, tolerance):
+    out = tmp_path / "pocp"
+    run(["pocp", "-p", str(DATA / "proteins"), "-o", str(out), "--program", program])
+    pocp = read_pairs(out / "POCP_results.tsv", "POCP")
+    expected = read_pocp_reference(DATA / "expected" / "pocp_blastp_reference.tsv")
+    assert len(pocp) == len(expected) == N_PAIRS
+    for pair, value in expected.items():
+        assert pocp[pair] == pytest.approx(value, abs=tolerance), pair
+    # genus boundary (~50%): Chlamydia species above, Waddlia (other family) below
+    assert pocp[SAME_GENUS] > 50 > pocp[("Ctrachomatis_D_UW3", "Wchondrophila_WSU86")]
+

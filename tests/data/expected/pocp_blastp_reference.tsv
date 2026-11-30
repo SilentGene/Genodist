@@ -1,0 +1,18 @@
+# POCP-nf (hoelzer/pocp, modules/blast.nf) blastp mode replicated: blastp 2.17 -task blastp -evalue 1e-5 (default max_target_seqs),
+# filter awk '$3>40 && $4>($9*0.5)' (pident > 40, alignment length > 50% of qlen), C = unique query IDs, T = grep -c '^>'. Not GenoDist code.
+genome1	genome2	POCP	C1	C2	T1	T2
+Cabortus_NL2354	Cmuridarum_Nigg	83.4045	782	781	983	891
+Cabortus_NL2354	Cpsittaci_6BC	99.4413	977	981	983	986
+Cabortus_NL2354	Ctrachomatis_A_HAR13	82.5227	772	772	983	888
+Cabortus_NL2354	Ctrachomatis_D_UW3	81.9786	767	766	983	887
+Cabortus_NL2354	Wchondrophila_WSU86	29.4035	414	419	983	1850
+Cmuridarum_Nigg	Cpsittaci_6BC	83.1113	781	779	891	986
+Cmuridarum_Nigg	Ctrachomatis_A_HAR13	95.7279	851	852	891	888
+Cmuridarum_Nigg	Ctrachomatis_D_UW3	95.3881	846	850	891	887
+Cmuridarum_Nigg	Wchondrophila_WSU86	28.9310	393	400	891	1850
+Cpsittaci_6BC	Ctrachomatis_A_HAR13	82.6574	773	776	986	888
+Cpsittaci_6BC	Ctrachomatis_D_UW3	82.2210	768	772	986	887
+Cpsittaci_6BC	Wchondrophila_WSU86	29.2313	413	416	986	1850
+Ctrachomatis_A_HAR13	Ctrachomatis_D_UW3	96.7324	858	859	888	887
+Ctrachomatis_A_HAR13	Wchondrophila_WSU86	28.9993	393	401	888	1850
+Ctrachomatis_D_UW3	Wchondrophila_WSU86	29.0464	393	402	887	1850

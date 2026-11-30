@@ -64,3 +64,26 @@ def test_rerun_is_noop_and_resumes(tmp_path, synth_proteins):
     shutil.rmtree(out / "intermediate" / "aai" / "blast" / "pairs")
     run(["aai", "-p", str(synth_proteins), "-o", str(out)])
     assert (out / "AAI_results.tsv").read_text() == first
+
+
+def test_pocp_reuses_aai_searches(tmp_path, synth_proteins):
+    out = tmp_path / "shared"
+    run(["aai", "-p", str(synth_proteins), "-o", str(out)])
+    hits = sorted((out / "intermediate" / "search" / "blast" / "hits").glob("*.tsv"))
+    assert len(hits) == 6
+    mtimes = [h.stat().st_mtime_ns for h in hits]
+    run(["pocp", "-p", str(synth_proteins), "-o", str(out)])
+    assert [h.stat().st_mtime_ns for h in hits] == mtimes  # searches were not rerun
+    pocp = read_pairs(out / "POCP_results.tsv", "POCP")
+    assert pocp[("synA", "synB")] == 100
+    # 38 shared genes conserved in both directions: (38 + 38) / (45 + 44)
+    assert pocp[("synA", "synC")] == pytest.approx(100 * 76 / 89, abs=1e-3)
+    assert (out / "POCP_matrix.tsv").is_file() and (out / "POCP_heatmap.pdf").stat().st_size > 0
+
+
+def test_pocp_from_genomes_diamond(tmp_path, synth_genomes):
+    out = tmp_path / "pocp"
+    run(["pocp", "-g", str(synth_genomes), "-o", str(out), "--program", "diamond"])
+    pocp = read_pairs(out / "POCP_results.tsv", "POCP")
+    assert pocp[("synA", "synB")] > 99 and 75 < pocp[("synA", "synC")] < 90
+

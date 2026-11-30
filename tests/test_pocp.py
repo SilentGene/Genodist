@@ -13,9 +13,10 @@ from genodist.core.pocp import (
 )
 
 
-def row(q, s, pident, qstart, qend, qlen, evalue=1e-30, bitscore=100):
+def row(q, s, pident, qstart, qend, qlen, evalue=1e-30, bitscore=100, length=None):
     # qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qlen slen
-    return f"{q}\t{s}\t{pident}\t{qend - qstart + 1}\t0\t0\t{qstart}\t{qend}\t1\t100\t{evalue}\t{bitscore}\t{qlen}\t100\n"
+    length = qend - qstart + 1 if length is None else length
+    return f"{q}\t{s}\t{pident}\t{length}\t0\t0\t{qstart}\t{qend}\t1\t100\t{evalue}\t{bitscore}\t{qlen}\t100\n"
 
 
 def test_conserved_proteins_thresholds_are_strict(tmp_path):
@@ -30,6 +31,16 @@ def test_conserved_proteins_thresholds_are_strict(tmp_path):
         + row("a5", "b3", 60, 21, 80, 100)  # ... a later hit qualifies (60% aligned)
     )
     assert conserved_proteins(tsv) == {"a1", "a5"}
+
+
+def test_alignable_region_uses_alignment_length(tmp_path):
+    """As in POCP-nf: alignment length (with gaps) / qlen, not the query span."""
+    tsv = tmp_path / "ab.tsv"
+    tsv.write_text(
+        row("a1", "b1", 90, 1, 48, 100, length=55)  # span 48% but alignment length 55% -> conserved
+        + row("a2", "b1", 90, 1, 60, 100, length=50)  # alignment length exactly 50% -> not conserved
+    )
+    assert conserved_proteins(tsv) == {"a1"}
 
 
 def test_pocp_pair(tmp_path):

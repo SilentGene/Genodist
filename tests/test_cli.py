@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import pytest
 from typer.testing import CliRunner
 
 from genodist import __version__
@@ -15,7 +16,7 @@ def test_version():
 def test_help_lists_commands():
     r = cli.invoke(app, ["--help"])
     assert r.exit_code == 0
-    assert "ani" in r.output and "aai" in r.output
+    assert all(cmd in r.output for cmd in ("ani", "aai", "pocp"))
 
 
 def test_ani_requires_genomes(tmp_path):
@@ -23,10 +24,11 @@ def test_ani_requires_genomes(tmp_path):
     assert r.exit_code == 2
 
 
-def test_aai_needs_exactly_one_input(tmp_path, synth_genomes, synth_proteins):
-    r = cli.invoke(app, ["aai", "-o", str(tmp_path)])
+@pytest.mark.parametrize("cmd", ["aai", "pocp"])
+def test_protein_commands_need_exactly_one_input(tmp_path, synth_genomes, synth_proteins, cmd):
+    r = cli.invoke(app, [cmd, "-o", str(tmp_path)])
     assert r.exit_code == 2 and "exactly one" in r.output
-    r = cli.invoke(app, ["aai", "-o", str(tmp_path), "-g", str(synth_genomes), "-p", str(synth_proteins)])
+    r = cli.invoke(app, [cmd, "-o", str(tmp_path), "-g", str(synth_genomes), "-p", str(synth_proteins)])
     assert r.exit_code == 2 and "exactly one" in r.output
 
 

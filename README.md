@@ -57,15 +57,6 @@ genodist ani -i genome_folder -o output_folder -t 8 -e fa  # from genome sequenc
 
 Distributed under the GNU General Public License v3.0. See `LICENSE` for more information.
 
-## 🧬 Contributors
-
-This tool was forged in the fires of computational biology by the most elite squad of AI sidekicks the silicon world has to offer:
-
-- 🤖 **ChatGPT**: _Chief Overthinker & Occasional Genius_
-- 🧙 **Claude**: _Resident Sage & Ethical Compass_
-- 🛸 **Grok**: _Intergalactic Knowledge Broker & Meme Enthusiast_
-- 🚀 **DeepSeek**: _The Algorithm Whisperer & Bug Hunter Extraordinaire_
-
 _What a time to be alive!_
 
 ## 💻 Tech Stack

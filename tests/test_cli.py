@@ -53,3 +53,13 @@ def test_passthrough_args(tmp_path, synth_proteins):
         app, ["aai", "-p", str(synth_proteins), "-o", str(tmp_path), "-t", "1", "-n", "--", "--forceall"]
     )
     assert r.exit_code == 0, r.output
+
+
+def test_markers_requires_database(tmp_path, synth_proteins, monkeypatch):
+    monkeypatch.delenv("GENODIST_MARKER_DB", raising=False)
+    r = cli.invoke(app, ["markers", "-p", str(synth_proteins), "-o", str(tmp_path / "o")])
+    assert r.exit_code == 2 and "download markers" in r.output
+    (tmp_path / "db").mkdir()
+    r = cli.invoke(app, ["markers", "-p", str(synth_proteins), "-o", str(tmp_path / "o"), "--db", str(tmp_path / "db")])
+    assert r.exit_code == 2 and "manifest.json" in r.output
+

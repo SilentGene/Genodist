@@ -31,6 +31,11 @@ elif MODE == "16s":
 
     include: "rules/tree16s.smk"
 
+elif MODE == "markers":
+
+    include: "rules/proteins.smk"
+    include: "rules/markers.smk"
+
 
 include: "rules/report.smk"
 

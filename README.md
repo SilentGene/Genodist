@@ -9,8 +9,9 @@
 - [x] AAI
 - [x] POCP
 - [x] 16S rRNA
-- [ ] Housekeeping genes - GTDB
-- [ ] Housekeeping genes - Conserved COGs across the tree of life
+- [x] Housekeeping genes - GTDB bac120 / ar53
+- [x] Housekeeping genes - UBCG (92 genes)
+- [x] Housekeeping genes - 27 conserved COGs across the tree of life (Moody et al. 2022)
 - [ ] Pan-genome
 
 ## 📊 Overview
@@ -27,7 +28,7 @@ GenoDist is a versatile bioinformatics software designed to analyze genomic rela
 
 ## 🛠️ Installation
 
-GenoDist relies on external tools (BLAST+, DIAMOND, Prodigal, skani, barrnap, MAFFT, trimAl, IQ-TREE, FastTree) from bioconda, so install it into a
+GenoDist relies on external tools (BLAST+, DIAMOND, Prodigal, skani, barrnap, HMMER, MAFFT, trimAl, IQ-TREE, FastTree) from bioconda, so install it into a
 conda or pixi environment rather than with plain `pip`.
 
 ### With pixi
@@ -61,6 +62,11 @@ genodist aai -p protein_folder -o output_folder --program diamond   # much faste
 
 # POCP (percentage of conserved proteins), from genomes or proteins
 genodist pocp -p protein_folder -o output_folder
+
+# Marker-gene (housekeeping) trees: build the HMM database once (~390 MB download, ~30 MB kept)
+genodist download markers -o markerdb                  # or: --from-gtdbtk $GTDBTK_DATA_PATH
+genodist markers --db markerdb -s bac120 -g genome_folder -o output_folder
+#   -s bac120 | ar53 (GTDB), ubcg (92 UBCG genes), cog27 | cog25 (Moody et al. 2022); or export GENODIST_MARKER_DB=markerdb
 
 # 16S rRNA tree and pairwise identities
 genodist 16s -g genome_folder -o output_folder                    # IQ-TREE (default)
@@ -139,6 +145,38 @@ Pairwise identities are computed from the untrimmed alignment over the overlappi
 
 Extra outputs: `16S_summary.tsv` (16S copies per genome, length, location, used/excluded),
 `16S_sequences.fna`, `16S_alignment.fasta` and `16S_iqtree.nwk` / `16S_fasttree.nwk`.
+
+### Marker-gene trees
+
+| `--set` | Markers | Models | Search cutoff |
+|---|---|---|---|
+| `bac120`, `ar53` | GTDB bacterial (120) / archaeal (53) markers, as defined in GTDB-Tk | Pfam 33.1 + TIGRFAM 15.0 | TIGRFAM `--cut_nc`, Pfam `--cut_ga` (as GTDB-Tk) |
+| `ubcg` | 92 UBCG genes (Na et al. 2018) | the TIGRFAM (or Pfam) model listed for each gene by EzBioCloud | as above |
+| `cog27` | 27 top-ranked vertically evolving markers of Moody et al. (2022, *eLife* 11:e66695), Bacteria + Archaea | built with hmmbuild from the authors' curated sequences (figshare, CC BY 4.0) | `-E 1e-5` (as the paper) |
+| `cog25` | the authors' 25-marker set: `cog27` without COG0480 (EF-G, paralogous copies in Bacteria) and COG5257 (eIF-2γ, absent from Bacteria, where it hits EF-Tu); **use this one for bacteria-only data** | same as `cog27` | same |
+
+`genodist download markers -o DIR` builds the database: it streams Pfam 33.1 and TIGRFAM 15.0 and keeps only
+the models needed, and reads just the 27 curated sequence files from the Moody et al. figshare archive
+(HTTP range requests) to build the COG27 profiles. With an existing GTDB-Tk installation,
+`--from-gtdbtk $GTDBTK_DATA_PATH` takes Pfam/TIGRFAM models from there instead.
+
+Proteins are predicted with Prodigal (`-g`) or given directly (`-p`). Each protein is assigned to the marker
+it scores best against. Markers found in several copies: for `bac120`/`ar53` the marker is used only if all
+copies are identical and is otherwise treated as missing, as in GTDB-Tk; for the other sets the
+best-scoring copy is used. Copy numbers are reported in `<S>_markers.tsv` (`*` = excluded multi-copy marker).
+Markers are aligned to their HMM with `hmmalign` (match columns only) and concatenated, missing markers
+as gaps; genomes with fewer than `--min-completeness` (default 50%) of the markers are excluded.
+Trees are inferred with IQ-TREE (ModelFinder over LG/WAG/JTT + UFBoot) or FastTree (LG+Γ).
+
+This reproduces the marker *sets*, not the full GTDB-Tk or UBCG pipelines. Marker identification, the
+per-marker `hmmalign` alignment (match columns) and multi-copy handling follow GTDB-Tk, but the
+concatenated alignment is **not masked** with GTDB's canonical mask (all columns are kept) and contains only
+your genomes (no GTDB reference sequences, no taxonomy assignment); there is no UBCG gene-support index.
+
+Outputs (`<S>` = `bac120`, `ar53`, `UBCG`, `COG27` or `COG25`): `<S>_summary.tsv` (completeness per genome),
+`<S>_markers.tsv` (copies of every marker in every genome), `<S>_alignment.faa`, `<S>_iqtree.nwk` /
+`<S>_fasttree.nwk`, and pairwise identities over shared alignment columns as `<S>_results.tsv`,
+`<S>_matrix.tsv`, distance matrix, UPGMA/NJ trees and heatmap.
 Re-running the same command resumes an interrupted analysis. Intermediate files are kept in
 `output_folder/intermediate/` and logs in `output_folder/logs/`.
 

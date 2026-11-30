@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """GenoDist command-line interface."""
 
+import json
+import os
 import shlex
 import time
 from enum import Enum
@@ -20,7 +22,7 @@ console = Console(stderr=True)
 
 app = typer.Typer(
     name="genodist",
-    help="GenoDist: genomic distances among multiple genomes (ANI, AAI, POCP, 16S rRNA, ...).\n\n"
+    help="GenoDist: genomic distances among multiple genomes (ANI, AAI, POCP, 16S rRNA, marker-gene trees).\n\n"
     "Extra Snakemake options can be passed after '--', e.g. [bold]genodist ani ... -- --forceall[/bold]",
     no_args_is_help=True,
     add_completion=False,
@@ -80,7 +82,9 @@ def _summary(title: str, rows: dict[str, object]) -> None:
 
 
 _DESCRIPTIONS = {
-    "summary.tsv": "16S copies per genome and which were used",
+    "summary.tsv": "per-genome copies / completeness and which genomes were used",
+    "markers.tsv": "copies of every marker in every genome",
+    "alignment.faa": "concatenated marker alignment (match columns)",
     "sequences.fna": "longest 16S rRNA copy of each genome",
     "alignment.fasta": "MAFFT alignment (untrimmed)",
     "iqtree.nwk": "maximum-likelihood tree (IQ-TREE, UFBoot support)",
@@ -367,4 +371,106 @@ def tree16s(
         results=["16S_summary.tsv", "16S_sequences.fna", "16S_alignment.fasta", f"16S_{tree.value}.nwk", *output_files("16S")],
         options={"tree_program": tree.value, "rrna_kingdom": kingdom.value, "rrna_min_length": min_length},
     )  # fmt: skip
+
+
+class MarkerSet(str, Enum):
+    bac120 = "bac120"
+    ar53 = "ar53"
+    ubcg = "ubcg"
+    cog27 = "cog27"
+    cog25 = "cog25"
+
+
+@app.command(context_settings=PASSTHROUGH)
+def markers(
+    ctx: typer.Context,
+    output: OutputOpt,
+    db: Annotated[
+        Path | None,
+        typer.Option(
+            "--db", help="Marker database from [bold]genodist download markers[/bold] "
+            "[default: $GENODIST_MARKER_DB].", file_okay=False, resolve_path=True, show_default=False,
+        ),
+    ] = None,
+    marker_set: Annotated[
+        MarkerSet,
+        typer.Option(
+            "-s", "--set", help="bac120 / ar53: GTDB bacterial / archaeal markers; ubcg: 92 UBCG genes; "
+            "cog27 / cog25: vertically evolving markers of Moody et al. 2022 (cog25 drops COG0480 and COG5257; "
+            "use it for bacteria-only data).",
+        ),
+    ] = MarkerSet.bac120,
+    genomes: ProteinGenomesOpt = None,
+    proteins: ProteinsOpt = None,
+    tree: Annotated[
+        TreeProgram,
+        typer.Option("--tree", help="[bold]iqtree[/bold]: ML with ModelFinder + UFBoot. [bold]fasttree[/bold]: faster, LG+G."),
+    ] = TreeProgram.iqtree,
+    min_completeness: Annotated[
+        float, typer.Option("--min-completeness", min=0, max=100, help="Exclude genomes with fewer markers (%).")
+    ] = 50.0,
+    ext: ExtOpt = None,
+    threads: ThreadsOpt = None,
+    dry_run: DryRunOpt = False,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Concatenated marker-gene tree (GTDB bac120/ar53, UBCG, COG27/COG25) and pairwise marker identities."""
+    db = db or (Path(os.environ["GENODIST_MARKER_DB"]).resolve() if os.environ.get("GENODIST_MARKER_DB") else None)
+    if db is None:
+        _fail("No marker database: pass --db or set GENODIST_MARKER_DB. Create one with `genodist download markers -o DIR`.")
+    manifest = db / "manifest.json"
+    if not manifest.is_file():
+        _fail(f"{db} is not a GenoDist marker database (no manifest.json). Create one with `genodist download markers -o {db}`.")
+    available = json.loads(manifest.read_text()).get("models", {})
+    from genodist.core.marker_sets import MARKER_SETS, SET_METRIC
+
+    missing = [m.id for m in MARKER_SETS[marker_set.value] if m.id not in available.get(m.source, {})]
+    if missing:
+        _fail(f"{len(missing)} models of set {marker_set.value} are missing from {db}: {', '.join(missing[:10])} ...")
+    found, input_type, src = _protein_inputs(genomes, proteins, ext)
+    metric = SET_METRIC[marker_set.value]
+    _execute(
+        ctx, "markers", input_type, found, output, threads, dry_run, verbose,
+        summary={"Input": src, "Marker set": marker_set.value, "Database": db, "Tree": tree.value,
+                 "Min. completeness": f"{min_completeness:g}%"},
+        results=[f"{metric}_summary.tsv", f"{metric}_markers.tsv", f"{metric}_alignment.faa",
+                 f"{metric}_{tree.value}.nwk", *output_files(metric)],
+        options={"marker_set": marker_set.value, "marker_db": str(db), "tree_program": tree.value,
+                 "min_completeness": min_completeness},
+    )  # fmt: skip
+
+
+# --------------------------------------------------------------- download ---
+download_app = typer.Typer(help="Download reference data.", no_args_is_help=True)
+app.add_typer(download_app, name="download")
+
+
+@download_app.command("markers")
+def download_markers(
+    output: Annotated[Path, typer.Option("-o", "--output", help="Database directory to create.", resolve_path=True)],
+    from_gtdbtk: Annotated[
+        Path | None,
+        typer.Option(
+            "--from-gtdbtk", help="Take Pfam/TIGRFAM models from an existing GTDB-Tk data directory instead of "
+            "downloading them (GTDBTK_DATA_PATH).", file_okay=False, exists=True, resolve_path=True, show_default=False,
+        ),
+    ] = None,
+    threads: ThreadsOpt = None,
+) -> None:
+    """Build the marker-gene HMM database for [bold]genodist markers[/bold] (GTDB bac120/ar53, UBCG, COG27/25).
+
+    Downloads Pfam 33.1 and TIGRFAM 15.0 (~390 MB, filtered on the fly to the ~190 models needed) and
+    builds the COG27 profiles from Moody et al. (2022). The resulting directory is a few MB.
+    """
+    from genodist.download import DownloadError, build_marker_db
+
+    start = time.time()
+    try:
+        manifest = build_marker_db(output, lambda m: console.print(f"[dim]{m}[/dim]"), from_gtdbtk, threads or 4)
+    except DownloadError as e:
+        _fail(str(e))
+    counts = ", ".join(f"{src} {len(models)}" for src, models in manifest["models"].items())
+    console.print(f"[bold green]Marker database ready[/bold green] in {_format_seconds(time.time() - start)}: {output}")
+    console.print(f"  models: {counts}")
+    console.print(f"  use it with: genodist markers --db {output} ...")
 

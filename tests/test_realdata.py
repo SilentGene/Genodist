@@ -7,6 +7,7 @@ Expected values in tests/data/expected/ were produced with pyani (ANIb) and Comp
 
 import csv
 import math
+import os
 
 import pytest
 from typer.testing import CliRunner
@@ -139,4 +140,23 @@ def test_16s(tmp_path):
     assert ident[("Cpsittaci_6BC", "Cabortus_NL2354")] > 99.5
     assert 98 < ident[SAME_GENUS] < 99
     assert ident[("Ctrachomatis_D_UW3", "Wchondrophila_WSU86")] < 90
+
+
+@pytest.mark.parametrize(("marker_set", "metric", "tree"), [("bac120", "bac120", "iqtree"), ("ubcg", "UBCG", "fasttree"), ("cog27", "COG27", "fasttree"), ("cog25", "COG25", "fasttree")])
+def test_markers(tmp_path, marker_set, metric, tree):
+    db = os.environ.get("GENODIST_MARKER_DB")
+    if not db:
+        pytest.skip("set GENODIST_MARKER_DB to a database from `genodist download markers`")
+    out = tmp_path / marker_set
+    run(["markers", "-s", marker_set, "--db", db, "-p", str(DATA / "proteins"), "-o", str(out), "--tree", tree])
+    with open(out / f"{metric}_summary.tsv") as fh:
+        rows = list(csv.DictReader(fh, delimiter="\t"))
+    assert len(rows) == 6 and all(r["status"] == "used" for r in rows)
+    assert all(float(r["completeness"]) > 80 for r in rows)
+    ident = read_pairs(out / f"{metric}_results.tsv", "identity")
+    assert ident[SAME_SPECIES] > 99
+    assert ident[SAME_SPECIES] > ident[SAME_GENUS] > ident[("Ctrachomatis_D_UW3", "Cpsittaci_6BC")]
+    assert ident[("Ctrachomatis_D_UW3", "Cpsittaci_6BC")] > ident[("Ctrachomatis_D_UW3", "Wchondrophila_WSU86")]
+    tree_text = (out / f"{metric}_{tree}.nwk").read_text()
+    assert all(r["genome"] in tree_text for r in rows)
 

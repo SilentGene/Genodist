@@ -56,6 +56,7 @@ genodist ani -g genome_folder -o output_folder -m skani     # fast, for many gen
 # AAI from genome sequences (genes predicted with Prodigal) or from protein sequences
 genodist aai -g genome_folder -o output_folder
 genodist aai -p protein_folder -o output_folder
+genodist aai -p protein_folder -o output_folder --program diamond   # much faster
 
 # Common options
 #   -x/--ext       input file extension (default: auto-detected, e.g. fna/fa/fasta or faa)
@@ -79,6 +80,18 @@ Each input file is one genome; its name without the extension is used as the gen
 
 Outputs: `ANI_results.tsv` (genome1, genome2, ANI, AF = % of genome1 aligned), `ANI_matrix.tsv`
 (rows = query, columns = reference) and `ANI_heatmap.pdf`.
+
+### AAI
+
+AAI is computed from reciprocal best hits (RBH), following [CompareM](https://github.com/dparks1134/CompareM):
+for each protein, the hit with the highest bitscore that passes `--min-identity` (default 30%),
+`--min-coverage` (default 70% of the query protein) and `--evalue` (default 1e-5) is its best hit;
+two proteins are orthologs if each is the other's best hit. AAI is the mean identity of all
+orthologs (averaged over both search directions). Searches use BLASTP (`--program blast`, default)
+or DIAMOND (`--program diamond`, see `--sensitivity`).
+
+Outputs: `AAI_results.tsv` (genome1, genome2, AAI, SD, orthologs, proteins1, proteins2,
+OF = orthologs / min(proteins1, proteins2) × 100), `AAI_matrix.tsv` and `AAI_heatmap.pdf`.
 Re-running the same command resumes an interrupted analysis. Intermediate files are kept in
 `output_folder/intermediate/` and logs in `output_folder/logs/`.
 

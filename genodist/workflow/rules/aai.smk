@@ -1,13 +1,35 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# AAI by reciprocal best blastp hits (to be revised in PLAN phase 3).
-from genodist.core.aai import aai_from_blast_pair
-from genodist.core.fasta import rename_fasta_headers
+# AAI from reciprocal best hits (CompareM-style) with blastp or diamond.
+from genodist.core.aai import (
+    AAI_MAX_EVALUE,
+    AAI_MIN_COVERAGE,
+    AAI_MIN_IDENTITY,
+    SEARCH_OUTFMT_FIELDS,
+    aai_pair,
+    read_aai_pair,
+    write_aai_pair,
+    write_aai_tables,
+)
+from genodist.core.fasta import count_sequences, prepare_proteins
+
+AAI_PROGRAM = config.get("aai_program", "blast")
+if AAI_PROGRAM not in ("blast", "diamond"):
+    raise ValueError(f"config['aai_program'] must be 'blast' or 'diamond', got {AAI_PROGRAM!r}")
+AAI_EVALUE = float(config.get("aai_evalue", AAI_MAX_EVALUE))
+AAI_IDENTITY = float(config.get("aai_min_identity", AAI_MIN_IDENTITY))
+AAI_COVERAGE = float(config.get("aai_min_coverage", AAI_MIN_COVERAGE))
+DIAMOND_SENSITIVITY = config.get("diamond_sensitivity", "very-sensitive")
+# Up to this many targets per query are kept, so the best hit (by bitscore) is found reliably
+SEARCH_MAX_TARGETS = 10
 
 BLASTP_DB_EXT = (".pdb", ".phr", ".pin", ".pot", ".psq", ".ptf", ".pto")
-
+SEARCH_DIR = f"intermediate/aai/{AAI_PROGRAM}"
+# Unordered pairs: AAI is symmetric
+UPAIR_G1 = [a for a, b in PAIRS if a < b]
+UPAIR_G2 = [b for a, b in PAIRS if a < b]
 
 # Final outputs; requested by `rule all` in the main Snakefile
-FINAL_OUTPUTS = ["AAI_results.tsv", "AAI_heatmap.pdf"]
+FINAL_OUTPUTS = ["AAI_results.tsv", "AAI_matrix.tsv", "AAI_heatmap.pdf"]
 
 
 if INPUT_TYPE == "dna":
@@ -31,79 +53,115 @@ def protein_fasta(wildcards):
     return f"intermediate/aai/prodigal/{wildcards.genome}.faa"
 
 
-rule aai_rename_headers:
+rule aai_prepare_proteins:
     input:
         protein_fasta,
     output:
         "intermediate/aai/proteins/{genome}.faa",
     log:
-        "logs/aai/rename_headers/{genome}.log",
+        "logs/aai/prepare_proteins/{genome}.log",
     run:
-        n = rename_fasta_headers(input[0], output[0])
+        n = prepare_proteins(input[0], output[0])
         with open(log[0], "w") as fh:
-            print(f"{n} sequences renamed", file=fh)
+            print(f"{n} proteins", file=fh)
+        if n == 0:
+            raise ValueError(f"No protein sequences in {input[0]}")
 
 
-rule aai_makeblastdb:
+if AAI_PROGRAM == "blast":
+
+    rule aai_makeblastdb:
+        input:
+            "intermediate/aai/proteins/{genome}.faa",
+        output:
+            multiext(f"{SEARCH_DIR}/db/{{genome}}", *BLASTP_DB_EXT),
+        params:
+            db=f"{SEARCH_DIR}/db/{{genome}}",
+        log:
+            "logs/aai/makeblastdb/{genome}.log",
+        shell:
+            "makeblastdb -dbtype prot -in {input} -out {params.db} > {log} 2>&1"
+
+    rule aai_search:
+        input:
+            query="intermediate/aai/proteins/{genome1}.faa",
+            db=multiext(f"{SEARCH_DIR}/db/{{genome2}}", *BLASTP_DB_EXT),
+        output:
+            f"{SEARCH_DIR}/hits/{{genome1}}_vs_{{genome2}}.tsv",
+        params:
+            db=f"{SEARCH_DIR}/db/{{genome2}}",
+            evalue=AAI_EVALUE,
+            max_targets=SEARCH_MAX_TARGETS,
+            outfmt=SEARCH_OUTFMT_FIELDS,
+        log:
+            "logs/aai/blastp/{genome1}_vs_{genome2}.log",
+        threads: 2
+        shell:
+            "blastp -query {input.query} -db {params.db} -evalue {params.evalue}"
+            " -max_target_seqs {params.max_targets} -outfmt '6 {params.outfmt}'"
+            " -num_threads {threads} -out {output} > {log} 2>&1"
+
+else:  # diamond
+
+    rule aai_diamond_makedb:
+        input:
+            "intermediate/aai/proteins/{genome}.faa",
+        output:
+            f"{SEARCH_DIR}/db/{{genome}}.dmnd",
+        log:
+            "logs/aai/diamond_makedb/{genome}.log",
+        shell:
+            "diamond makedb --in {input} --db {output} --threads 1 > {log} 2>&1"
+
+    rule aai_search:
+        input:
+            query="intermediate/aai/proteins/{genome1}.faa",
+            db=f"{SEARCH_DIR}/db/{{genome2}}.dmnd",
+        output:
+            f"{SEARCH_DIR}/hits/{{genome1}}_vs_{{genome2}}.tsv",
+        params:
+            evalue=AAI_EVALUE,
+            max_targets=SEARCH_MAX_TARGETS,
+            outfmt=SEARCH_OUTFMT_FIELDS,
+            sensitivity="" if DIAMOND_SENSITIVITY == "default" else f"--{DIAMOND_SENSITIVITY}",
+        log:
+            "logs/aai/diamond/{genome1}_vs_{genome2}.log",
+        threads: 2
+        shell:
+            "diamond blastp --query {input.query} --db {input.db} {params.sensitivity}"
+            " --evalue {params.evalue} --max-target-seqs {params.max_targets}"
+            " --outfmt 6 {params.outfmt} --threads {threads} --out {output} > {log} 2>&1"
+
+
+rule aai_pair:
     input:
-        "intermediate/aai/proteins/{genome}.faa",
+        hits12=f"{SEARCH_DIR}/hits/{{genome1}}_vs_{{genome2}}.tsv",
+        hits21=f"{SEARCH_DIR}/hits/{{genome2}}_vs_{{genome1}}.tsv",
+        prot1="intermediate/aai/proteins/{genome1}.faa",
+        prot2="intermediate/aai/proteins/{genome2}.faa",
     output:
-        multiext("intermediate/aai/blastdb/{genome}", *BLASTP_DB_EXT),
+        f"{SEARCH_DIR}/pairs/{{genome1}}_vs_{{genome2}}.tsv",
     params:
-        db="intermediate/aai/blastdb/{genome}",
-    log:
-        "logs/aai/makeblastdb/{genome}.log",
-    shell:
-        "makeblastdb -dbtype prot -in {input} -out {params.db} > {log} 2>&1"
-
-
-rule aai_blastp:
-    input:
-        query="intermediate/aai/proteins/{genome1}.faa",
-        db=multiext("intermediate/aai/blastdb/{genome2}", *BLASTP_DB_EXT),
-    output:
-        "intermediate/aai/blastp/{genome1}_vs_{genome2}.tsv",
-    params:
-        db="intermediate/aai/blastdb/{genome2}",
-        evalue=1e-5,
-    log:
-        "logs/aai/blastp/{genome1}_vs_{genome2}.log",
-    threads: 4
-    shell:
-        "blastp -query {input.query} -db {params.db} -evalue {params.evalue}"
-        " -outfmt '6 qseqid sseqid pident length qlen slen'"
-        " -out {output} -num_threads {threads} -max_target_seqs 1 > {log} 2>&1"
-
-
-rule aai_calculate:
-    input:
-        blast1="intermediate/aai/blastp/{genome1}_vs_{genome2}.tsv",
-        blast2="intermediate/aai/blastp/{genome2}_vs_{genome1}.tsv",
-    output:
-        "intermediate/aai/pairs/{genome1}_vs_{genome2}.tsv",
-    params:
-        identity=30,
-        coverage=70,
+        identity=AAI_IDENTITY,
+        coverage=AAI_COVERAGE,
+        evalue=AAI_EVALUE,
     run:
-        r = aai_from_blast_pair(input.blast1, input.blast2, params.identity, params.coverage)
-        with open(output[0], "w") as f:
-            f.write(
-                f"{wildcards.genome1}\t{wildcards.genome2}\t{r['aai']:.2f}\t{r['std_dev']:.2f}\t"
-                f"{r['hit_count']}\t{r['query_count']}\t{r['hit_percentage']:.2f}\n"
-            )
+        result = aai_pair(
+            wildcards.genome1, wildcards.genome2, input.hits12, input.hits21,
+            count_sequences(input.prot1), count_sequences(input.prot2),
+            params.identity, params.coverage, params.evalue,
+        )  # fmt: skip
+        write_aai_pair(output[0], result)
 
 
 rule aai_aggregate:
     input:
-        expand("intermediate/aai/pairs/{genome1}_vs_{genome2}.tsv", zip, genome1=PAIR_G1, genome2=PAIR_G2),
+        expand(f"{SEARCH_DIR}/pairs/{{genome1}}_vs_{{genome2}}.tsv", zip, genome1=UPAIR_G1, genome2=UPAIR_G2),
     output:
-        "AAI_results.tsv",
+        table="AAI_results.tsv",
+        matrix="AAI_matrix.tsv",
     run:
-        with open(output[0], "w") as out:
-            out.write("genome1\tgenome2\tAAI\tstdev\tbidirectional_hits\tquery_count\thit_percentage\n")
-            for path in input:
-                with open(path) as fh:
-                    out.write(fh.read())
+        write_aai_tables([read_aai_pair(p) for p in input], NAMES, output.table, output.matrix)
 
 
 rule aai_heatmap:

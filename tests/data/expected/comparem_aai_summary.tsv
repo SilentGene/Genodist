@@ -1,0 +1,17 @@
+# CompareM 0.1.2 'comparem aai_wf --proteins -x faa' (DIAMOND default mode, e-value 1e-3, identity >= 30%, alignment >= 70%) on tests/data/proteins.
+#Genome A	Genes in A	Genome B	Genes in B	# orthologous genes	Mean AAI	Std AAI	Orthologous fraction (OF)
+Wchondrophila_WSU86	1850	Ctrachomatis_D_UW3	887	459	49.90	11.70	51.75
+Wchondrophila_WSU86	1850	Cmuridarum_Nigg	891	450	50.12	11.71	50.51
+Ctrachomatis_D_UW3	887	Cmuridarum_Nigg	891	840	85.49	10.42	94.70
+Ctrachomatis_A_HAR13	888	Wchondrophila_WSU86	1850	455	49.85	11.72	51.24
+Ctrachomatis_A_HAR13	888	Ctrachomatis_D_UW3	887	857	99.48	1.42	96.62
+Ctrachomatis_A_HAR13	888	Cmuridarum_Nigg	891	843	85.61	10.14	94.93
+Cabortus_NL2354	983	Ctrachomatis_A_HAR13	888	769	66.90	13.64	86.60
+Cabortus_NL2354	983	Wchondrophila_WSU86	1850	483	50.33	11.74	49.14
+Cabortus_NL2354	983	Ctrachomatis_D_UW3	887	767	66.98	13.69	86.47
+Cabortus_NL2354	983	Cmuridarum_Nigg	891	776	67.04	13.63	87.09
+Cpsittaci_6BC	986	Cabortus_NL2354	983	965	93.89	6.38	98.17
+Cpsittaci_6BC	986	Ctrachomatis_A_HAR13	888	771	66.80	13.64	86.82
+Cpsittaci_6BC	986	Wchondrophila_WSU86	1850	481	50.25	11.78	48.78
+Cpsittaci_6BC	986	Ctrachomatis_D_UW3	887	768	66.92	13.65	86.58
+Cpsittaci_6BC	986	Cmuridarum_Nigg	891	777	66.95	13.71	87.21

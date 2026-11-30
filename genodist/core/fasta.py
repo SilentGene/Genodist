@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """FASTA helpers."""
 
-import hashlib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -51,15 +50,25 @@ def fragment_genome(fasta_file: str | Path, fragment_file: str | Path, fragment_
     return n
 
 
-def rename_fasta_headers(fasta_file, output_file):
-    """Replace every header with ``<md5(path)>_<n>`` so IDs are short and unique."""
-    file_hash = hashlib.md5(str(fasta_file).encode("utf-8")).hexdigest()
-    with open(fasta_file) as f, open(output_file, "w") as out:
-        n = 0
-        for line in f:
-            if line.startswith(">"):
+def prepare_proteins(fasta_file: str | Path, output_file: str | Path) -> int:
+    """Write proteins with short unique IDs (``p1``, ``p2``, ...) and without terminal stop ``*``.
+
+    Original headers are irrelevant for AAI/POCP and are often long or non-unique, which
+    trips up makeblastdb/diamond. Empty sequences are dropped.
+
+    Returns:
+        number of proteins written
+    """
+    n = 0
+    with open(output_file, "w") as out:
+        for _, seq in read_fasta(fasta_file):
+            seq = seq.rstrip("*")
+            if seq:
                 n += 1
-                out.write(f">{file_hash}_{n}\n")
-            else:
-                out.write(line)
+                out.write(f">p{n}\n{seq}\n")
     return n
+
+
+def count_sequences(path: str | Path) -> int:
+    with open(path) as fh:
+        return sum(1 for line in fh if line.startswith(">"))

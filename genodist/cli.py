@@ -167,6 +167,21 @@ def ani(
     )  # fmt: skip
 
 
+class AaiProgram(str, Enum):
+    blast = "blast"
+    diamond = "diamond"
+
+
+class DiamondSensitivity(str, Enum):
+    default = "default"
+    fast = "fast"
+    mid_sensitive = "mid-sensitive"
+    sensitive = "sensitive"
+    more_sensitive = "more-sensitive"
+    very_sensitive = "very-sensitive"
+    ultra_sensitive = "ultra-sensitive"
+
+
 @app.command(context_settings=PASSTHROUGH)
 def aai(
     ctx: typer.Context,
@@ -185,12 +200,25 @@ def aai(
             file_okay=False, resolve_path=True, show_default=False,
         ),
     ] = None,
+    program: Annotated[
+        AaiProgram, typer.Option("--program", help="Protein search program.")
+    ] = AaiProgram.blast,
+    sensitivity: Annotated[
+        DiamondSensitivity, typer.Option("--sensitivity", help="DIAMOND sensitivity mode (only with --program diamond).")
+    ] = DiamondSensitivity.very_sensitive,
+    min_identity: Annotated[
+        float, typer.Option("--min-identity", min=0, max=100, help="Minimum % identity of a hit.")
+    ] = 30.0,
+    min_coverage: Annotated[
+        float, typer.Option("--min-coverage", min=0, max=100, help="Minimum % of the query protein covered by a hit.")
+    ] = 70.0,
+    evalue: Annotated[float, typer.Option("--evalue", min=0, help="Maximum e-value of a hit.")] = 1e-5,
     ext: ExtOpt = None,
     threads: ThreadsOpt = None,
     dry_run: DryRunOpt = False,
     verbose: VerboseOpt = False,
 ) -> None:
-    """Average Amino-acid Identity (reciprocal blastp) between all genome pairs."""
+    """Average Amino-acid Identity from reciprocal best hits (blastp or DIAMOND)."""
     if (genomes is None) == (proteins is None):
         _fail("Give exactly one of --genomes or --proteins.")
     try:
@@ -202,6 +230,17 @@ def aai(
         _fail(str(e))
     _execute(
         ctx, "aai", input_type, found, output, threads, dry_run, verbose,
-        summary={"Input": f"{src} ({'proteins' if input_type == 'protein' else 'genomes'})"},
-        results=["AAI_results.tsv", "AAI_heatmap.pdf"],
+        summary={
+            "Input": f"{src} ({'proteins' if input_type == 'protein' else 'genomes'})",
+            "Program": program.value + (f" ({sensitivity.value})" if program is AaiProgram.diamond else ""),
+            "Thresholds": f"identity >= {min_identity}%, coverage >= {min_coverage}%, e-value <= {evalue:g}",
+        },
+        results=["AAI_results.tsv", "AAI_matrix.tsv", "AAI_heatmap.pdf"],
+        options={
+            "aai_program": program.value,
+            "diamond_sensitivity": sensitivity.value,
+            "aai_min_identity": min_identity,
+            "aai_min_coverage": min_coverage,
+            "aai_evalue": evalue,
+        },
     )  # fmt: skip

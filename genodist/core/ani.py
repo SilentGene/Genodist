@@ -21,6 +21,9 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+from genodist.core.tables import fmt as _fmt
+from genodist.core.tables import parse_float, write_matrix
+
 ANIB_FRAGMENT_LENGTH = 1020
 ANIB_MIN_COVERAGE = 0.7
 ANIB_MIN_IDENTITY = 0.3
@@ -94,10 +97,6 @@ def parse_skani_edges(path: str | Path, file_to_name: dict[str, str]) -> list[An
     return results
 
 
-def _fmt(x: float, digits: int) -> str:
-    return "NA" if math.isnan(x) else f"{x:.{digits}f}"
-
-
 def write_ani_pair(path: str | Path, result: AniResult) -> None:
     with open(path, "w") as fh:
         fh.write("\t".join([result.query, result.reference, _fmt(result.ani, 4), _fmt(result.af, 2)]) + "\n")
@@ -105,7 +104,7 @@ def write_ani_pair(path: str | Path, result: AniResult) -> None:
 
 def read_ani_pair(path: str | Path) -> AniResult:
     q, r, ani, af = Path(path).read_text().rstrip("\n").split("\t")
-    return AniResult(q, r, float("nan") if ani == "NA" else float(ani), float(af))
+    return AniResult(q, r, parse_float(ani), parse_float(af))
 
 
 def write_ani_tables(results: list[AniResult], names: list[str], table_path, matrix_path) -> None:
@@ -123,14 +122,4 @@ def write_ani_tables(results: list[AniResult], names: list[str], table_path, mat
                     continue
                 r = by_pair.get((q, ref), AniResult(q, ref, math.nan, math.nan))
                 fh.write(f"{q}\t{ref}\t{_fmt(r.ani, 4)}\t{_fmt(r.af, 2)}\n")
-    with open(matrix_path, "w") as fh:
-        fh.write("\t".join(["genome", *names]) + "\n")
-        for q in names:
-            cells = []
-            for ref in names:
-                if q == ref:
-                    cells.append("100")
-                else:
-                    r = by_pair.get((q, ref))
-                    cells.append(_fmt(r.ani, 4) if r else "NA")
-            fh.write("\t".join([q, *cells]) + "\n")
+    write_matrix({k: r.ani for k, r in by_pair.items()}, names, matrix_path)

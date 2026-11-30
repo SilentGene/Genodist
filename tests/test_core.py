@@ -5,7 +5,14 @@ import math
 
 import pytest
 
-from genodist.core.aai import aai_from_blast_pair, calculate_aai, find_bbh, parse_blastp_output
+from genodist.core.aai import (
+    AaiResult,
+    aai_pair,
+    best_hits,
+    read_aai_pair,
+    write_aai_pair,
+    write_aai_tables,
+)
 from genodist.core.ani import (
     AniResult,
     parse_anib_blast,
@@ -14,7 +21,7 @@ from genodist.core.ani import (
     write_ani_pair,
     write_ani_tables,
 )
-from genodist.core.fasta import fasta_length, fragment_genome, read_fasta, rename_fasta_headers
+from genodist.core.fasta import count_sequences, fasta_length, fragment_genome, prepare_proteins, read_fasta
 
 
 def test_fragment_genome_keeps_tails(tmp_path):
@@ -29,14 +36,13 @@ def test_fragment_genome_keeps_tails(tmp_path):
     assert fasta_length(fa) == fasta_length(out) == 2500
 
 
-def test_rename_headers(tmp_path):
+def test_prepare_proteins(tmp_path):
     fa = tmp_path / "p.faa"
-    fa.write_text(">a desc\nMK\n>b\nMV\n")
+    fa.write_text(">a long header|x\nMKV*\n>b\nMV\nLL\n>empty\n*\n")
     out = tmp_path / "r.faa"
-    assert rename_fasta_headers(fa, out) == 2
-    headers = [line for line in out.read_text().splitlines() if line.startswith(">")]
-    assert headers[0].endswith("_1") and headers[1].endswith("_2")
-    assert len(set(headers)) == 2
+    assert prepare_proteins(fa, out) == 2
+    assert out.read_text() == ">p1\nMKV\n>p2\nMVLL\n"
+    assert count_sequences(out) == 2
 
 
 def anib_row(q, pident, length, mismatch, gaps, qlen=1020):
@@ -96,23 +102,64 @@ def test_ani_tables_roundtrip(tmp_path):
     assert m[2][1] == "96.0000"
 
 
-def write_blastp(path, rows):
-    path.write_text("".join("\t".join(map(str, r)) + "\n" for r in rows))
+def search_row(q, s, pident, qstart, qend, qlen, bitscore, evalue=1e-50):
+    # qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qlen slen
+    return f"{q}\t{s}\t{pident}\t{qend - qstart + 1}\t0\t0\t{qstart}\t{qend}\t1\t100\t{evalue}\t{bitscore}\t{qlen}\t100\n"
 
 
-def test_aai_pipeline(tmp_path):
+def test_best_hits_filters_and_ties(tmp_path):
+    tsv = tmp_path / "ab.tsv"
+    tsv.write_text(
+        search_row("a1", "b1", 90, 1, 100, 100, 200)
+        + search_row("a1", "b2", 95, 1, 100, 100, 250)  # higher bitscore wins
+        + search_row("a2", "b3", 80, 1, 100, 100, 150)
+        + search_row("a2", "b4", 81, 1, 100, 100, 150)  # tie kept
+        + search_row("a3", "b5", 29.9, 1, 100, 100, 300)  # identity < 30
+        + search_row("a4", "b6", 90, 1, 69, 100, 300)  # coverage 69% < 70
+        + search_row("a5", "b7", 90, 1, 100, 100, 300, evalue=1e-3)  # e-value too high
+    )
+    best = best_hits(tsv)
+    assert sorted(best) == ["a1", "a2"]
+    assert [h.subject for h in best["a1"]] == ["b2"]
+    assert [h.subject for h in best["a2"]] == ["b3", "b4"]
+    assert "a5" in best_hits(tsv, max_evalue=1e-2)
+
+
+def test_aai_pair(tmp_path):
     ab, ba = tmp_path / "ab.tsv", tmp_path / "ba.tsv"
-    # qseqid sseqid pident length qlen slen
-    write_blastp(ab, [("a1", "b1", 90, 100, 100, 100), ("a2", "b2", 80, 100, 100, 100), ("a3", "b3", 25, 100, 100, 100)])
-    write_blastp(ba, [("b1", "a1", 90, 100, 100, 100), ("b2", "a9", 80, 100, 100, 100)])
-    hits = parse_blastp_output(ab)
-    assert [h["query"] for h in hits] == ["a1", "a2"]  # a3 fails identity filter
-    bbh = find_bbh(hits, parse_blastp_output(ba))
-    assert [h["query"] for h in bbh] == ["a1"]
-    r = aai_from_blast_pair(ab, ba)
-    assert r["aai"] == pytest.approx(90.0)
-    assert r["hit_count"] == 1
+    ab.write_text(
+        search_row("a1", "b1", 90, 1, 100, 100, 200)
+        + search_row("a2", "b2", 80, 1, 100, 100, 200)
+        + search_row("a3", "b3", 70, 1, 100, 100, 200)
+    )
+    ba.write_text(
+        search_row("b1", "a1", 92, 1, 100, 100, 200)  # RBH, mean identity 91
+        + search_row("b2", "a2", 78, 1, 100, 100, 200)  # RBH, mean identity 79
+        + search_row("b3", "a9", 70, 1, 100, 100, 200)  # not reciprocal
+    )
+    r = aai_pair("A", "B", ab, ba, proteins1=10, proteins2=4)
+    assert r.orthologs == 2
+    assert r.aai == pytest.approx(85.0)
+    assert r.sd == pytest.approx(6.0)  # population SD of [91, 79]
+    assert r.of == pytest.approx(50.0)  # 2 / min(10, 4)
+    assert r.swapped() == AaiResult("B", "A", r.aai, r.sd, 2, 4, 10, 50.0)
 
 
-def test_calculate_aai_empty():
-    assert calculate_aai([], 10)["aai"] == 0
+def test_aai_no_orthologs(tmp_path):
+    empty = tmp_path / "e.tsv"
+    empty.write_text("")
+    r = aai_pair("A", "B", empty, empty, 5, 5)
+    assert math.isnan(r.aai) and r.orthologs == 0 and r.of == 0
+
+
+def test_aai_tables(tmp_path):
+    pair = tmp_path / "p.tsv"
+    r = AaiResult("a", "b", 85.0, 6.0, 2, 10, 4, 50.0)
+    write_aai_pair(pair, r)
+    assert read_aai_pair(pair) == r
+    table, matrix = tmp_path / "t.tsv", tmp_path / "m.tsv"
+    write_aai_tables([r], ["a", "b"], table, matrix)
+    rows = table.read_text().splitlines()
+    assert rows[0] == "genome1\tgenome2\tAAI\tSD\torthologs\tproteins1\tproteins2\tOF"
+    assert rows[2] == "b\ta\t85.0000\t6.0000\t2\t4\t10\t50.00"
+    assert matrix.read_text().splitlines()[1:] == ["a\t100\t85.0000", "b\t85.0000\t100"]

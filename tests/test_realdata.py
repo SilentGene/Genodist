@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Smoke tests on a subset of the NCBI test genomes.
+"""Regression tests on the 6 NCBI test genomes against reference implementations.
 
 Run with:  pixi run fetch-testdata && GENODIST_REALDATA=1 pixi run pytest -m realdata
+Expected values in tests/data/expected/ were produced with pyani (ANIb) and CompareM (AAI).
 """
 
 import csv
-import os
+import math
 
 import pytest
 from typer.testing import CliRunner
@@ -16,44 +17,17 @@ from .conftest import DATA
 
 pytestmark = pytest.mark.realdata
 cli = CliRunner()
-# two strains of C. trachomatis + C. muridarum (same genus, different species)
-SUBSET = ["Ctrachomatis_D_UW3", "Ctrachomatis_A_HAR13", "Cmuridarum_Nigg"]
-
-
-def subset_dir(tmp_path, kind, ext):
-    d = tmp_path / kind
-    d.mkdir()
-    for name in SUBSET:
-        os.symlink(DATA / kind / f"{name}.{ext}", d / f"{name}.{ext}")
-    return d
+SAME_SPECIES = ("Ctrachomatis_D_UW3", "Ctrachomatis_A_HAR13")
+SAME_GENUS = ("Ctrachomatis_D_UW3", "Cmuridarum_Nigg")
+N_PAIRS = 30  # 6 genomes, ordered pairs
 
 
 def read_pairs(path, column):
     with open(path) as fh:
-        return {(r["genome1"], r["genome2"]): float(r[column].replace("NA", "nan")) for r in csv.DictReader(fh, delimiter="\t")}
-
-
-@pytest.mark.parametrize("method", ["anib", "skani"])
-def test_ani_subset(tmp_path, method):
-    out = tmp_path / "ani"
-    r = cli.invoke(app, ["ani", "-m", method, "-g", str(subset_dir(tmp_path, "genomes", "fna")), "-o", str(out)])
-    assert r.exit_code == 0, r.output
-    ani = read_pairs(out / "ANI_results.tsv", "ANI")
-    assert ani[("Ctrachomatis_D_UW3", "Ctrachomatis_A_HAR13")] > 98
-    # skani reports NA (nan) below ~80% ANI; "nan < 95" would be False, so check explicitly
-    other = ani[("Ctrachomatis_D_UW3", "Cmuridarum_Nigg")]
-    assert other != other or other < 95
-
-
-def test_aai_subset(tmp_path):
-    out = tmp_path / "aai"
-    r = cli.invoke(app, ["aai", "-p", str(subset_dir(tmp_path, "proteins", "faa")), "-o", str(out)])
-    assert r.exit_code == 0, r.output
-    aai = read_pairs(out / "AAI_results.tsv", "AAI")
-    same_species = aai[("Ctrachomatis_D_UW3", "Ctrachomatis_A_HAR13")]
-    other_species = aai[("Ctrachomatis_D_UW3", "Cmuridarum_Nigg")]
-    assert same_species > 98
-    assert other_species < same_species
+        return {
+            (r["genome1"], r["genome2"]): float(r[column].replace("NA", "nan"))
+            for r in csv.DictReader(fh, delimiter="\t")
+        }
 
 
 def read_pyani(path):
@@ -63,16 +37,68 @@ def read_pyani(path):
     return {(r[0], c): 100 * float(v) for r in rows[1:] for c, v in zip(cols, r[1:]) if r[0] != c}
 
 
-def test_anib_matches_pyani(tmp_path):
-    """All 15 genomes (~2-3 min on 8 cores): ANIb must reproduce pyani ANIb."""
-    out = tmp_path / "ani"
-    r = cli.invoke(app, ["ani", "-m", "anib", "-g", str(DATA / "genomes"), "-o", str(out)])
+def read_comparem(path):
+    """Both orientations of each CompareM pair -> (AAI, orthologs)."""
+    out = {}
+    with open(path) as fh:
+        for r in csv.reader(fh, delimiter="\t"):
+            if r[0].startswith("#"):
+                continue
+            a, _, b, _, n, aai, _, _ = r
+            out[(a, b)] = out[(b, a)] = (float(aai), int(n))
+    return out
+
+
+def run(args):
+    r = cli.invoke(app, args)
     assert r.exit_code == 0, r.output
+
+
+def test_anib_matches_pyani(tmp_path):
+    out = tmp_path / "ani"
+    run(["ani", "-m", "anib", "-g", str(DATA / "genomes"), "-o", str(out)])
     ani = read_pairs(out / "ANI_results.tsv", "ANI")
     af = read_pairs(out / "ANI_results.tsv", "AF")
     exp_ani = read_pyani(DATA / "expected" / "pyani_ANIb_percentage_identity.tab")
     exp_af = read_pyani(DATA / "expected" / "pyani_ANIb_alignment_coverage.tab")
-    assert len(ani) == len(exp_ani) == 210
+    assert len(ani) == len(exp_ani) == N_PAIRS
     for pair, value in exp_ani.items():
         assert ani[pair] == pytest.approx(value, abs=0.01), pair
         assert af[pair] == pytest.approx(exp_af[pair], abs=0.05), pair
+
+
+def test_skani(tmp_path):
+    out = tmp_path / "ani"
+    run(["ani", "-m", "skani", "-g", str(DATA / "genomes"), "-o", str(out)])
+    ani = read_pairs(out / "ANI_results.tsv", "ANI")
+    assert len(ani) == N_PAIRS
+    assert ani[SAME_SPECIES] > 99
+    assert math.isnan(ani[("Ctrachomatis_D_UW3", "Wchondrophila_WSU86")])  # below skani's ~80% screen
+
+
+def test_aai_matches_comparem(tmp_path):
+    """DIAMOND default mode + e-value 1e-3 reproduces CompareM's settings."""
+    out = tmp_path / "aai"
+    run(
+        ["aai", "-p", str(DATA / "proteins"), "-o", str(out),
+         "--program", "diamond", "--sensitivity", "default", "--evalue", "1e-3"]
+    )  # fmt: skip
+    aai = read_pairs(out / "AAI_results.tsv", "AAI")
+    orthologs = read_pairs(out / "AAI_results.tsv", "orthologs")
+    expected = read_comparem(DATA / "expected" / "comparem_aai_summary.tsv")
+    assert len(aai) == len(expected) == N_PAIRS
+    for pair, (exp_aai, exp_n) in expected.items():
+        assert aai[pair] == pytest.approx(exp_aai, abs=0.2), pair
+        assert orthologs[pair] == pytest.approx(exp_n, abs=5), pair
+
+
+def test_aai_blast(tmp_path):
+    out = tmp_path / "aai"
+    run(["aai", "-p", str(DATA / "proteins"), "-o", str(out), "--program", "blast"])
+    aai = read_pairs(out / "AAI_results.tsv", "AAI")
+    expected = read_comparem(DATA / "expected" / "comparem_aai_summary.tsv")
+    assert aai[SAME_SPECIES] > 99
+    # BLASTP is more sensitive than DIAMOND's default mode: slightly lower AAI for distant pairs
+    for pair, (exp_aai, _) in expected.items():
+        assert aai[pair] == pytest.approx(exp_aai, abs=2.0), pair
+    assert aai[SAME_GENUS] > aai[("Ctrachomatis_D_UW3", "Wchondrophila_WSU86")]

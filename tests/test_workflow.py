@@ -37,14 +37,22 @@ def test_ani(tmp_path, synth_genomes, method):
     assert (out / "ANI_heatmap.pdf").stat().st_size > 0
 
 
-@pytest.mark.parametrize("flag", ["-g", "-p"])
-def test_aai(tmp_path, synth_genomes, synth_proteins, flag):
+@pytest.mark.parametrize(("flag", "program"), [("-g", "blast"), ("-p", "blast"), ("-p", "diamond")])
+def test_aai(tmp_path, synth_genomes, synth_proteins, flag, program):
+    if program == "diamond" and shutil.which("diamond") is None:
+        pytest.skip("diamond not installed")
     out = tmp_path / "aai"
-    run(["aai", flag, str(synth_genomes if flag == "-g" else synth_proteins), "-o", str(out)])
+    run(["aai", flag, str(synth_genomes if flag == "-g" else synth_proteins), "-o", str(out), "--program", program])
     aai = read_pairs(out / "AAI_results.tsv", "AAI")
+    orthologs = read_pairs(out / "AAI_results.tsv", "orthologs")
     assert len(aai) == 6
-    assert aai[("synA", "synB")] > 97
+    assert aai[("synA", "synB")] == aai[("synB", "synA")] > 97
     assert 70 < aai[("synA", "synC")] < 80
+    # synC keeps 38 of synA's 45 genes (see tests/data/make_synthetic.py); with -g the genes come
+    # from Prodigal, which mispredicts a couple of the heavily mutated synthetic ORFs
+    assert orthologs[("synA", "synB")] == 45
+    assert orthologs[("synA", "synC")] == 38 if flag == "-p" else 34 <= orthologs[("synA", "synC")] <= 38
+    assert (out / "AAI_matrix.tsv").is_file()
     assert (out / "AAI_heatmap.pdf").stat().st_size > 0
 
 
@@ -53,6 +61,6 @@ def test_rerun_is_noop_and_resumes(tmp_path, synth_proteins):
     run(["aai", "-p", str(synth_proteins), "-o", str(out)])
     first = (out / "AAI_results.tsv").read_text()
     # simulate an interruption: drop some intermediate results and rerun
-    shutil.rmtree(out / "intermediate" / "aai" / "pairs")
+    shutil.rmtree(out / "intermediate" / "aai" / "blast" / "pairs")
     run(["aai", "-p", str(synth_proteins), "-o", str(out)])
     assert (out / "AAI_results.tsv").read_text() == first

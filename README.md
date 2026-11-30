@@ -75,6 +75,18 @@ genodist ani -g genome_folder -o output_folder -- --forceall
 
 Each input file is one genome; its name without the extension is used as the genome name.
 
+### Outputs
+
+Every analysis writes the same set of files, named after the measure (`ANI`, `AAI` or `POCP`):
+
+| File | Content |
+|---|---|
+| `<M>_results.tsv` | every genome pair, with measure-specific details (see below) |
+| `<M>_matrix.tsv` | square similarity matrix (rows = genome1/query, columns = genome2/reference); `NA` = not estimated |
+| `<M>_distance.tsv` | 100 − similarity, symmetrised (mean of both directions for ANIb); missing pairs get the largest observed distance |
+| `<M>_UPGMA.nwk`, `<M>_NJ.nwk` | UPGMA and neighbour-joining trees from the distance matrix (Newick) |
+| `<M>_heatmap.pdf`, `.png` | heatmap ordered by UPGMA clustering; values are written in the cells for up to 30 genomes |
+
 ### ANI methods
 
 | `--method` | Description |

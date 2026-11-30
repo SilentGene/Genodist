@@ -12,6 +12,7 @@ from genodist.core.ani import (
     write_ani_tables,
 )
 from genodist.core.fasta import fasta_length, fragment_genome
+from genodist.core.tree import output_files
 
 ANI_METHOD = config.get("ani_method", "anib")
 if ANI_METHOD not in ("anib", "skani"):
@@ -19,8 +20,8 @@ if ANI_METHOD not in ("anib", "skani"):
 
 BLASTN_DB_EXT = (".ndb", ".nhr", ".nin", ".not", ".nsq", ".ntf", ".nto")
 
-# Final outputs; requested by `rule all` in the main Snakefile
-FINAL_OUTPUTS = ["ANI_results.tsv", "ANI_matrix.tsv", "ANI_heatmap.pdf"]
+# Final outputs (tables + report.smk products); requested by `rule all` in the main Snakefile
+FINAL_OUTPUTS = output_files("ANI")
 
 
 if ANI_METHOD == "anib":
@@ -114,14 +115,3 @@ else:  # skani
         run:
             file_to_name = {path: name for name, path in GENOMES.items()}
             write_ani_tables(parse_skani_edges(input[0], file_to_name), NAMES, output.table, output.matrix)
-
-
-rule ani_heatmap:
-    input:
-        "ANI_results.tsv",
-    output:
-        "ANI_heatmap.pdf",
-    log:
-        "logs/ani/heatmap.log",
-    script:
-        "../scripts/heatmap.py"

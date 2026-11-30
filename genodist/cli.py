@@ -13,6 +13,7 @@ from rich.table import Table
 
 from genodist import __version__
 from genodist.inputs import DNA_EXTS, PROTEIN_EXTS, InputError, discover
+from genodist.core.tree import output_files
 from genodist.runner import available_cpus, run, snakemake_command, write_config
 
 console = Console(stderr=True)
@@ -78,6 +79,21 @@ def _summary(title: str, rows: dict[str, object]) -> None:
     console.print(table)
 
 
+_DESCRIPTIONS = {
+    "results.tsv": "all pairs, long format",
+    "matrix.tsv": "similarity matrix (rows = genome1)",
+    "distance.tsv": "100 - similarity, symmetrised",
+    "UPGMA.nwk": "UPGMA tree (Newick)",
+    "NJ.nwk": "neighbour-joining tree (Newick)",
+    "heatmap.pdf": "clustered heatmap",
+    "heatmap.png": "clustered heatmap",
+}
+
+
+def _describe(filename: str) -> str:
+    return _DESCRIPTIONS.get(filename.split("_", 1)[-1], "")
+
+
 def _format_seconds(sec: float) -> str:
     h, rem = divmod(int(sec), 3600)
     m, s = divmod(rem, 60)
@@ -125,9 +141,11 @@ def _execute(
     if dry_run:
         console.print(f"[bold green]Dry run finished.[/bold green] Config written to {config_file}")
         return
-    console.print(f"[bold green]Done[/bold green] in {elapsed}. Results:")
+    console.print(f"[bold green]Done[/bold green] in {elapsed}. Results in [bold]{output}[/bold]:")
+    table = Table(show_header=False, box=None, padding=(0, 2))
     for r in results:
-        console.print(f"  • {output / r}")
+        table.add_row(f"  {r}", f"[dim]{_describe(r)}[/dim]")
+    console.print(table)
 
 
 # --------------------------------------------------------------- commands ---
@@ -162,7 +180,7 @@ def ani(
     _execute(
         ctx, "ani", "dna", found, output, threads, dry_run, verbose,
         summary={"Input": genomes, "Method": method.value},
-        results=["ANI_results.tsv", "ANI_matrix.tsv", "ANI_heatmap.pdf"],
+        results=output_files("ANI"),
         options={"ani_method": method.value},
     )  # fmt: skip
 
@@ -250,7 +268,7 @@ def aai(
             "Program": _search_summary(program, sensitivity),
             "Thresholds": f"identity >= {min_identity}%, coverage >= {min_coverage}%, e-value <= {evalue:g}",
         },
-        results=["AAI_results.tsv", "AAI_matrix.tsv", "AAI_heatmap.pdf"],
+        results=output_files("AAI"),
         options={
             "search_program": program.value,
             "diamond_sensitivity": sensitivity.value,
@@ -293,7 +311,7 @@ def pocp(
             "Program": _search_summary(program, sensitivity),
             "Thresholds": f"identity > {min_identity}%, coverage > {min_coverage}%, e-value < {evalue:g}",
         },
-        results=["POCP_results.tsv", "POCP_matrix.tsv", "POCP_heatmap.pdf"],
+        results=output_files("POCP"),
         options={
             "search_program": program.value,
             "diamond_sensitivity": sensitivity.value,

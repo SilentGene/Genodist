@@ -28,6 +28,9 @@ elif MODE in ("aai", "pocp"):
         include: "rules/pocp.smk"
 
 
+include: "rules/report.smk"
+
+
 # Must live in the main Snakefile: Snakemake ignores default targets defined in included files.
 rule all:
     input:

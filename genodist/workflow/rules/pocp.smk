@@ -9,14 +9,15 @@ from genodist.core.pocp import (
     write_pocp_pair,
     write_pocp_tables,
 )
+from genodist.core.tree import output_files
 
 POCP_IDENTITY = float(config.get("pocp_min_identity", POCP_MIN_IDENTITY))
 POCP_COVERAGE = float(config.get("pocp_min_coverage", POCP_MIN_COVERAGE))
 POCP_EVALUE = float(config.get("pocp_max_evalue", POCP_MAX_EVALUE))
 POCP_PAIRS = f"intermediate/pocp/{SEARCH_PROGRAM}/pairs/{{genome1}}_vs_{{genome2}}.tsv"
 
-# Final outputs; requested by `rule all` in the main Snakefile
-FINAL_OUTPUTS = ["POCP_results.tsv", "POCP_matrix.tsv", "POCP_heatmap.pdf"]
+# Final outputs (tables + report.smk products); requested by `rule all` in the main Snakefile
+FINAL_OUTPUTS = output_files("POCP")
 
 
 rule pocp_pair:
@@ -45,14 +46,3 @@ rule pocp_aggregate:
         matrix="POCP_matrix.tsv",
     run:
         write_pocp_tables([read_pocp_pair(p) for p in input], NAMES, output.table, output.matrix)
-
-
-rule pocp_heatmap:
-    input:
-        "POCP_results.tsv",
-    output:
-        "POCP_heatmap.pdf",
-    log:
-        "logs/pocp/heatmap.log",
-    script:
-        "../scripts/heatmap.py"

@@ -6997,4 +6997,5 @@ packages:
   - ruamel-yaml>=0.18
   - pandas>=2.2
   - seaborn>=0.13
+  - scipy>=1.11
   requires_python: '>=3.11'

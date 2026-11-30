@@ -8,6 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from genodist.cli import app
+from genodist.core.tree import output_files
 
 pytestmark = pytest.mark.workflow
 cli = CliRunner()
@@ -16,6 +17,15 @@ cli = CliRunner()
 def read_pairs(path, column):
     with open(path) as fh:
         return {(r["genome1"], r["genome2"]): float(r[column]) for r in csv.DictReader(fh, delimiter="\t")}
+
+
+def assert_report(out, metric):
+    for f in output_files(metric):
+        assert (out / f).stat().st_size > 0, f
+    tree = (out / f"{metric}_UPGMA.nwk").read_text()
+    assert all(g in tree for g in ("synA", "synB", "synC"))
+    # synA and synB are the closest pair in every measure
+    assert "(synA:" in tree and ",synB:" in tree.split("(synA:")[1].split(")")[0]
 
 
 def run(args):
@@ -34,7 +44,7 @@ def test_ani(tmp_path, synth_genomes, method):
     assert 97.5 < ani[("synA", "synB")] < 99.5  # ~1.6% simulated divergence
     assert ani[("synA", "synC")] < 90
     assert (out / "ANI_matrix.tsv").read_text().startswith("genome\tsynA\tsynB\tsynC\n")
-    assert (out / "ANI_heatmap.pdf").stat().st_size > 0
+    assert_report(out, "ANI")
 
 
 @pytest.mark.parametrize(("flag", "program"), [("-g", "blast"), ("-p", "blast"), ("-p", "diamond")])
@@ -52,8 +62,7 @@ def test_aai(tmp_path, synth_genomes, synth_proteins, flag, program):
     # from Prodigal, which mispredicts a couple of the heavily mutated synthetic ORFs
     assert orthologs[("synA", "synB")] == 45
     assert orthologs[("synA", "synC")] == 38 if flag == "-p" else 34 <= orthologs[("synA", "synC")] <= 38
-    assert (out / "AAI_matrix.tsv").is_file()
-    assert (out / "AAI_heatmap.pdf").stat().st_size > 0
+    assert_report(out, "AAI")
 
 
 def test_rerun_is_noop_and_resumes(tmp_path, synth_proteins):
@@ -78,7 +87,7 @@ def test_pocp_reuses_aai_searches(tmp_path, synth_proteins):
     assert pocp[("synA", "synB")] == 100
     # 38 shared genes conserved in both directions: (38 + 38) / (45 + 44)
     assert pocp[("synA", "synC")] == pytest.approx(100 * 76 / 89, abs=1e-3)
-    assert (out / "POCP_matrix.tsv").is_file() and (out / "POCP_heatmap.pdf").stat().st_size > 0
+    assert_report(out, "POCP")
 
 
 def test_pocp_from_genomes_diamond(tmp_path, synth_genomes):

@@ -70,6 +70,11 @@ blast = ">=2.15"
 diamond = ">=2.1"
 prodigal = ">=2.6"
 skani = ">=0.2"
+barrnap = ">=0.9"
+mafft = ">=7.5"
+trimal = ">=1.4"
+iqtree = ">=2.3"
+fasttree = ">=2.1"
 pytest = ">=8"
 
 [tool.pixi.pypi-dependencies]

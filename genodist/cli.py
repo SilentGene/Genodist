@@ -20,7 +20,7 @@ console = Console(stderr=True)
 
 app = typer.Typer(
     name="genodist",
-    help="GenoDist: genomic distances among multiple genomes (ANI, AAI, POCP, ...).\n\n"
+    help="GenoDist: genomic distances among multiple genomes (ANI, AAI, POCP, 16S rRNA, ...).\n\n"
     "Extra Snakemake options can be passed after '--', e.g. [bold]genodist ani ... -- --forceall[/bold]",
     no_args_is_help=True,
     add_completion=False,
@@ -80,6 +80,11 @@ def _summary(title: str, rows: dict[str, object]) -> None:
 
 
 _DESCRIPTIONS = {
+    "summary.tsv": "16S copies per genome and which were used",
+    "sequences.fna": "longest 16S rRNA copy of each genome",
+    "alignment.fasta": "MAFFT alignment (untrimmed)",
+    "iqtree.nwk": "maximum-likelihood tree (IQ-TREE, UFBoot support)",
+    "fasttree.nwk": "approximate ML tree (FastTree)",
     "results.tsv": "all pairs, long format",
     "matrix.tsv": "similarity matrix (rows = genome1)",
     "distance.tsv": "100 - similarity, symmetrised",
@@ -321,3 +326,45 @@ def pocp(
             "pocp_max_evalue": evalue,
         },
     )  # fmt: skip
+
+
+class TreeProgram(str, Enum):
+    iqtree = "iqtree"
+    fasttree = "fasttree"
+
+
+class Kingdom(str, Enum):
+    bac = "bac"
+    arc = "arc"
+
+
+@app.command(name="16s", context_settings=PASSTHROUGH)
+def tree16s(
+    ctx: typer.Context,
+    genomes: GenomeDirOpt,
+    output: OutputOpt,
+    tree: Annotated[
+        TreeProgram,
+        typer.Option("--tree", help="[bold]iqtree[/bold]: ML with ModelFinder + UFBoot. [bold]fasttree[/bold]: faster, GTR+G."),
+    ] = TreeProgram.iqtree,
+    kingdom: Annotated[Kingdom, typer.Option("--kingdom", help="barrnap rRNA models: bacteria or archaea.")] = Kingdom.bac,
+    min_length: Annotated[
+        int, typer.Option("--min-length", min=1, help="Exclude genomes whose longest 16S copy is shorter (bp).")
+    ] = 1000,
+    ext: ExtOpt = None,
+    threads: ThreadsOpt = None,
+    dry_run: DryRunOpt = False,
+    verbose: VerboseOpt = False,
+) -> None:
+    """16S rRNA tree and pairwise identities (barrnap, longest copy per genome, MAFFT, trimAl)."""
+    try:
+        found = discover(genomes, ext, DNA_EXTS)
+    except InputError as e:
+        _fail(str(e))
+    _execute(
+        ctx, "16s", "dna", found, output, threads, dry_run, verbose,
+        summary={"Input": genomes, "Tree": tree.value, "barrnap kingdom": kingdom.value, "Min. 16S length": min_length},
+        results=["16S_summary.tsv", "16S_sequences.fna", "16S_alignment.fasta", f"16S_{tree.value}.nwk", *output_files("16S")],
+        options={"tree_program": tree.value, "rrna_kingdom": kingdom.value, "rrna_min_length": min_length},
+    )  # fmt: skip
+

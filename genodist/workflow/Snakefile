@@ -27,6 +27,10 @@ elif MODE in ("aai", "pocp"):
 
         include: "rules/pocp.smk"
 
+elif MODE == "16s":
+
+    include: "rules/tree16s.smk"
+
 
 include: "rules/report.smk"
 

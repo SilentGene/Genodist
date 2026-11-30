@@ -27,7 +27,7 @@ from genodist.core.tree import read_matrix, symmetrize, to_distance  # noqa: E40
 sys.stderr = open(snakemake.log[0], "w")  # noqa: F821 - script runs in its own process
 
 METRIC = snakemake.wildcards.metric  # noqa: F821
-LABELS = {"ANI": "ANI (%)", "AAI": "AAI (%)", "POCP": "POCP (%)"}
+LABELS = {"ANI": "ANI (%)", "AAI": "AAI (%)", "POCP": "POCP (%)", "16S": "16S rRNA identity (%)"}
 # Sequential blue ramp, steps 100 -> 700 (light = low similarity, dark = high)
 BLUES = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
 NA_COLOR = "#e6e5e1"

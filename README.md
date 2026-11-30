@@ -8,7 +8,7 @@
 - [x] ANI
 - [x] AAI
 - [x] POCP
-- [ ] 16S rRNA
+- [x] 16S rRNA
 - [ ] Housekeeping genes - GTDB
 - [ ] Housekeeping genes - Conserved COGs across the tree of life
 - [ ] Pan-genome
@@ -27,7 +27,7 @@ GenoDist is a versatile bioinformatics software designed to analyze genomic rela
 
 ## 🛠️ Installation
 
-GenoDist relies on external tools (BLAST+, DIAMOND, Prodigal, skani) from bioconda, so install it into a
+GenoDist relies on external tools (BLAST+, DIAMOND, Prodigal, skani, barrnap, MAFFT, trimAl, IQ-TREE, FastTree) from bioconda, so install it into a
 conda or pixi environment rather than with plain `pip`.
 
 ### With pixi
@@ -61,6 +61,10 @@ genodist aai -p protein_folder -o output_folder --program diamond   # much faste
 
 # POCP (percentage of conserved proteins), from genomes or proteins
 genodist pocp -p protein_folder -o output_folder
+
+# 16S rRNA tree and pairwise identities
+genodist 16s -g genome_folder -o output_folder                    # IQ-TREE (default)
+genodist 16s -g genome_folder -o output_folder --tree fasttree    # faster
 
 # Common options
 #   -x/--ext       input file extension (default: auto-detected, e.g. fna/fa/fasta or faa)
@@ -122,6 +126,19 @@ directory with the same search settings reuses the protein searches.
 
 Outputs: `POCP_results.tsv` (genome1, genome2, POCP, conserved1, conserved2, proteins1, proteins2),
 `POCP_matrix.tsv` and `POCP_heatmap.pdf`.
+
+### 16S rRNA
+
+16S rRNA genes are predicted with [barrnap](https://github.com/tseemann/barrnap) (`--kingdom bac|arc`)
+and the **longest copy** of each genome is used; genomes without a 16S gene, or whose longest copy is
+shorter than `--min-length` (default 1000 bp), are reported and excluded. Sequences are aligned with
+MAFFT (`--auto`), trimmed with trimAl (`-automated1`) and a tree is built with IQ-TREE
+(ModelFinder + 1000 ultrafast bootstraps, `--tree iqtree`, default) or FastTree (GTR+Γ, `--tree fasttree`).
+Pairwise identities are computed from the untrimmed alignment over the overlapping region
+(internal gaps count as differences) and are reported like the other measures as `16S_*` files.
+
+Extra outputs: `16S_summary.tsv` (16S copies per genome, length, location, used/excluded),
+`16S_sequences.fna`, `16S_alignment.fasta` and `16S_iqtree.nwk` / `16S_fasttree.nwk`.
 Re-running the same command resumes an interrupted analysis. Intermediate files are kept in
 `output_folder/intermediate/` and logs in `output_folder/logs/`.
 

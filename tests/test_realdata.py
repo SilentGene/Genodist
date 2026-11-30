@@ -125,3 +125,18 @@ def test_pocp_matches_reference(tmp_path, program, tolerance):
     # genus boundary (~50%): Chlamydia species above, Waddlia (other family) below
     assert pocp[SAME_GENUS] > 50 > pocp[("Ctrachomatis_D_UW3", "Wchondrophila_WSU86")]
 
+
+def test_16s(tmp_path):
+    out = tmp_path / "16s"
+    run(["16s", "-g", str(DATA / "genomes"), "-o", str(out), "--tree", "fasttree"])
+    with open(out / "16S_summary.tsv") as fh:
+        copies = {r["genome"]: int(r["16S_copies"]) for r in csv.DictReader(fh, delimiter="\t")}
+    # rRNA operon counts: C. trachomatis/C. muridarum 2, C. psittaci/C. abortus 1
+    assert copies["Ctrachomatis_D_UW3"] == copies["Cmuridarum_Nigg"] == 2
+    assert copies["Cpsittaci_6BC"] == copies["Cabortus_NL2354"] == 1
+    ident = read_pairs(out / "16S_results.tsv", "identity")
+    assert ident[SAME_SPECIES] > 99.5
+    assert ident[("Cpsittaci_6BC", "Cabortus_NL2354")] > 99.5
+    assert 98 < ident[SAME_GENUS] < 99
+    assert ident[("Ctrachomatis_D_UW3", "Wchondrophila_WSU86")] < 90
+

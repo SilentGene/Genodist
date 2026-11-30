@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "genodist"
-version = "0.2.0"
+version = "0.5.0"
 description = "Genomic distance analysis among multiple genomes (ANI, AAI, POCP, marker-gene and pan-genome trees)"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -40,15 +40,17 @@ packages = ["genodist"]
 
 # Explicit allow-list: hatch does not read .git/info/exclude, so private
 # files (CLAUDE.md, AIM.md, PLAN.md, .claude.tmp/) must never be picked up.
+# Patterns are anchored with "/": unanchored ones (e.g. "README.md") match at any depth.
 [tool.hatch.build.targets.sdist]
 include = [
-    "genodist/",
-    "tests/",
-    "README.md",
-    "LICENSE",
-    "pyproject.toml",
-    "environment.yaml",
+    "/genodist/",
+    "/tests/",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+    "/environment.yaml",
 ]
+exclude = ["/.claude.tmp", "/tests/data/genomes", "/tests/data/proteins", "/tests/data/ctrachomatis"]
 
 # ----------------------------------------------------------------- pixi ----
 # External bioinformatics tools are not on PyPI, so everything runs from one

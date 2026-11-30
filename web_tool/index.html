@@ -1,0 +1,65 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GenoDist web</title>
+  <meta name="description" content="ANI, AAI and POCP between genomes, computed in your browser.">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://biowasm.com/cdn/v3/aioli.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>GenoDist <span>web</span></h1>
+    <p>Average nucleotide identity (ANIb), average amino-acid identity (AAI) and percentage of conserved
+      proteins (POCP) between genomes — computed <strong>entirely in your browser</strong>. Your sequences are
+      never uploaded. Suited to small sets (up to ~10–20 bacterial genomes); for larger sets use the
+      <a href="https://github.com/SilentGene/Genodist">command-line tool</a>, which gives identical results.</p>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>1. Genomes</h2>
+      <label id="drop" class="drop">
+        <input id="files" type="file" multiple accept=".fna,.fa,.fasta,.fas,.fsa,.ffn,.faa,.gz">
+        <span>Drop FASTA files here or <u>choose files</u> — one genome (or one proteome) per file, optionally gzipped.</span>
+      </label>
+      <table id="genomes" hidden>
+        <thead><tr><th>Name</th><th>Type</th><th class="num">Sequences</th><th class="num">Length</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="input-note" class="note"></p>
+    </section>
+
+    <section class="panel">
+      <h2>2. Analyses</h2>
+      <div class="options">
+        <label><input id="do-ani" type="checkbox" checked> ANI (ANIb, blastn)</label>
+        <label><input id="do-aai" type="checkbox" checked> AAI</label>
+        <label><input id="do-pocp" type="checkbox" checked> POCP</label>
+        <label>Protein search
+          <select id="program">
+            <option value="diamond" selected>DIAMOND (fast)</option>
+            <option value="blast">BLASTP (as the original methods)</option>
+          </select>
+        </label>
+        <label>Parallel workers <input id="workers" type="number" min="1" value="2"></label>
+      </div>
+      <button id="run" class="primary" disabled>Run</button>
+      <progress id="progress" value="0" max="1"></progress>
+      <p id="status" role="status"></p>
+      <details><summary>Log</summary><div id="log"></div></details>
+    </section>
+
+    <div id="results"></div>
+  </main>
+
+  <footer>
+    GenoDist · AGPL-3.0-or-later · BLAST+ and DIAMOND via <a href="https://biowasm.com">biowasm</a>,
+    Python via <a href="https://pyodide.org">Pyodide</a>, gene prediction with
+    <a href="https://github.com/althonos/pyrodigal">pyrodigal</a>.
+  </footer>
+</body>
+</html>

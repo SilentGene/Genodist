@@ -26,6 +26,13 @@ GenoDist is a versatile bioinformatics software designed to analyze genomic rela
 - **Parallel Processing** 🔄 - Utilizes available cores for maximum performance
 - **Continue from Stopped** 🛑 - Automatically resumes calculations if interrupted
 
+## 🌐 Web version
+
+ANI, AAI and POCP can also be computed **in your browser**, with no installation and no upload of your
+sequences: see [`web_tool/`](web_tool/) (deployed with GitHub Pages). It runs the same code as the
+command-line tool (BLAST+/DIAMOND compiled to WebAssembly, GenoDist's Python code in Pyodide) and gives
+identical results; it is meant for small sets of genomes.
+
 ## 🛠️ Installation
 
 GenoDist relies on external tools (BLAST+, DIAMOND, Prodigal, skani, barrnap, HMMER, MAFFT, trimAl, IQ-TREE, FastTree, OrthoFinder, Panaroo) from bioconda, so install it into a

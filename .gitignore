@@ -23,3 +23,7 @@ dist/
 tests/data/genomes/
 tests/data/proteins/
 tests/data/ctrachomatis/
+
+# web tool: copies of genodist/core made by web_tool/build_core.py
+web_tool/py/genodist/
+web_tool/py/manifest.json

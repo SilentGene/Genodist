@@ -2,43 +2,53 @@
 """FASTA helpers."""
 
 import hashlib
+from collections.abc import Iterator
+from pathlib import Path
 
 
-def split_genome(fasta_file, chunk_file, chop_len=1000, min_len=700, step=200):
-    """Split each sequence of a FASTA file into fragments and write them to ``chunk_file``.
-
-    NOTE (PLAN R8, phase 2): this sliding-window scheme is not standard ANIb and drops
-    contig tails; it is kept unchanged until the ANI rewrite.
-
-    Returns:
-        int: number of fragments written
-    """
-    chunk_count = 0
-    file_hash = hashlib.md5(str(fasta_file).encode("utf-8")).hexdigest()
-
-    def emit(sequence, out_f):
-        nonlocal chunk_count
-        for i in range(0, len(sequence) - chop_len + 1, step):
-            chunk = sequence[i : i + chop_len]
-            if len(chunk) >= min_len:
-                chunk_count += 1
-                out_f.write(f">{file_hash}_{chunk_count}\n{chunk}\n")
-
-    with open(chunk_file, "w") as out_f, open(fasta_file) as in_f:
-        seq = []
-        for line in in_f:
+def read_fasta(path: str | Path) -> Iterator[tuple[str, str]]:
+    """Yield ``(header, sequence)`` pairs; the header excludes the leading '>'."""
+    header, chunks = None, []
+    with open(path) as fh:
+        for line in fh:
             line = line.strip()
             if not line:
                 continue
             if line.startswith(">"):
-                if seq:
-                    emit("".join(seq), out_f)
-                seq = []
+                if header is not None:
+                    yield header, "".join(chunks)
+                header, chunks = line[1:], []
+            elif header is None:
+                raise ValueError(f"{path}: sequence data before the first '>' header")
             else:
-                seq.append(line)
-        if seq:
-            emit("".join(seq), out_f)
-    return chunk_count
+                chunks.append(line)
+    if header is not None:
+        yield header, "".join(chunks)
+
+
+def fasta_length(path: str | Path) -> int:
+    """Total number of residues in a FASTA file."""
+    return sum(len(seq) for _, seq in read_fasta(path))
+
+
+def fragment_genome(fasta_file: str | Path, fragment_file: str | Path, fragment_length: int = 1020) -> int:
+    """Cut every sequence into consecutive, non-overlapping fragments (ANIb, Goris et al. 2007).
+
+    The trailing piece of each sequence is kept even if shorter than ``fragment_length``
+    (as in JSpecies/pyani). Fragments are named ``frag00001``, ``frag00002``, ...
+
+    Returns:
+        number of fragments written
+    """
+    if fragment_length < 1:
+        raise ValueError("fragment_length must be positive")
+    n = 0
+    with open(fragment_file, "w") as out:
+        for _, seq in read_fasta(fasta_file):
+            for start in range(0, len(seq), fragment_length):
+                n += 1
+                out.write(f">frag{n:05d}\n{seq[start : start + fragment_length]}\n")
+    return n
 
 
 def rename_fasta_headers(fasta_file, output_file):

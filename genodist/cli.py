@@ -3,6 +3,7 @@
 
 import shlex
 import time
+from enum import Enum
 from pathlib import Path
 from typing import Annotated
 
@@ -94,11 +95,13 @@ def _execute(
     verbose: bool,
     summary: dict[str, object],
     results: list[str],
+    options: dict[str, object] | None = None,
 ) -> None:
     threads = threads or available_cpus()
     config = {
         "mode": mode,
         "input_type": input_type,
+        **(options or {}),
         "genomes": {name: str(path) for name, path in genomes.items()},
     }
     _summary(
@@ -128,25 +131,39 @@ def _execute(
 
 
 # --------------------------------------------------------------- commands ---
+class AniMethod(str, Enum):
+    anib = "anib"
+    skani = "skani"
+
+
 @app.command(context_settings=PASSTHROUGH)
 def ani(
     ctx: typer.Context,
     genomes: GenomeDirOpt,
     output: OutputOpt,
+    method: Annotated[
+        AniMethod,
+        typer.Option(
+            "-m", "--method",
+            help="[bold]anib[/bold]: standard ANIb (blastn, 1020 nt fragments; Goris et al. 2007). "
+            "[bold]skani[/bold]: fast, for many genomes; pairs below ~80% ANI are reported as NA.",
+        ),
+    ] = AniMethod.anib,
     ext: ExtOpt = None,
     threads: ThreadsOpt = None,
     dry_run: DryRunOpt = False,
     verbose: VerboseOpt = False,
 ) -> None:
-    """Average Nucleotide Identity (blastn) between all genome pairs."""
+    """Average Nucleotide Identity between all genome pairs (ANIb or skani)."""
     try:
         found = discover(genomes, ext, DNA_EXTS)
     except InputError as e:
         _fail(str(e))
     _execute(
         ctx, "ani", "dna", found, output, threads, dry_run, verbose,
-        summary={"Input": genomes},
-        results=["ANI_results.tsv", "ANI_heatmap.pdf"],
+        summary={"Input": genomes, "Method": method.value},
+        results=["ANI_results.tsv", "ANI_matrix.tsv", "ANI_heatmap.pdf"],
+        options={"ani_method": method.value},
     )  # fmt: skip
 
 

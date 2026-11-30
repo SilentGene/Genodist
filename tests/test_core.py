@@ -1,21 +1,32 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Unit tests for genodist.core (current, pre-phase-2/3 algorithms)."""
+"""Unit tests for genodist.core."""
+
+import math
 
 import pytest
 
 from genodist.core.aai import aai_from_blast_pair, calculate_aai, find_bbh, parse_blastp_output
-from genodist.core.ani import cal_ani
-from genodist.core.fasta import rename_fasta_headers, split_genome
+from genodist.core.ani import (
+    AniResult,
+    parse_anib_blast,
+    parse_skani_edges,
+    read_ani_pair,
+    write_ani_pair,
+    write_ani_tables,
+)
+from genodist.core.fasta import fasta_length, fragment_genome, read_fasta, rename_fasta_headers
 
 
-def test_split_genome(tmp_path):
+def test_fragment_genome_keeps_tails(tmp_path):
     fa = tmp_path / "g.fna"
-    fa.write_text(">c1\n" + "A" * 1500 + "\n>c2\n" + "C" * 999 + "\n")
-    out = tmp_path / "chunks.fna"
-    # c1: windows starting at 0, 200, 400 (each 1000 bp); c2 (999 bp) yields none
-    assert split_genome(fa, out, chop_len=1000, min_len=700, step=200) == 3
-    lines = out.read_text().splitlines()
-    assert len(lines) == 6 and all(len(s) == 1000 for s in lines[1::2])
+    fa.write_text(">c1 desc\n" + "A" * 1500 + "\n>c2\n" + "CCGG" * 250 + "\n")
+    out = tmp_path / "frags.fna"
+    # c1 -> 1020 + 480 ; c2 (1000 nt) -> 1000
+    assert fragment_genome(fa, out, 1020) == 3
+    recs = list(read_fasta(out))
+    assert [h for h, _ in recs] == ["frag00001", "frag00002", "frag00003"]
+    assert [len(s) for _, s in recs] == [1020, 480, 1000]
+    assert fasta_length(fa) == fasta_length(out) == 2500
 
 
 def test_rename_headers(tmp_path):
@@ -28,23 +39,61 @@ def test_rename_headers(tmp_path):
     assert len(set(headers)) == 2
 
 
-def test_cal_ani(tmp_path):
+def anib_row(q, pident, length, mismatch, gaps, qlen=1020):
+    # qseqid sseqid length mismatch pident nident qlen slen qstart qend sstart send positive ppos gaps
+    return f"{q}\ts\t{length}\t{mismatch}\t{pident}\t0\t{qlen}\t5000\t1\t{length}\t1\t{length}\t0\t0\t{gaps}\n"
+
+
+def test_parse_anib_blast_filters(tmp_path):
     tsv = tmp_path / "b.tsv"
-    rows = [
-        ("q1", "s", 99.0, 1000),
-        ("q1", "s", 50.0, 1000),  # second hit of q1 ignored
-        ("q2", "s", 97.0, 900),
-        ("q3", "s", 90.0, 500),  # < 70% of 1020 -> ignored
-        ("q4", "s", 80.0, 50),  # < len_cut -> ignored
-    ]
-    tsv.write_text("".join(f"{q}\t{s}\t{p}\t{length}\t0\t0\t1\t1\t1\t1\t0\t1\n" for q, s, p, length in rows))
-    assert cal_ani(tsv) == pytest.approx(98.0)
+    tsv.write_text(
+        anib_row("f1", 99.0, 1000, 10, 0)  # kept: cov 0.98, id 0.97
+        + anib_row("f1", 50.0, 1000, 500, 0)  # second hit of f1 ignored
+        + anib_row("f2", 90.0, 800, 80, 50)  # cov (800-50)/1020=0.735, id 670/1020=0.66 -> kept
+        + anib_row("f3", 95.0, 700, 35, 0)  # cov 700/1020 = 0.686 < 0.7 -> dropped
+        + anib_row("f4", 40.0, 900, 600, 0)  # id 300/1020 = 0.29 < 0.3 -> dropped
+        + anib_row("f4", 85.0, 900, 135, 0)  # next hit of f4 passes -> kept
+        + anib_row("f5", 97.0, 400, 12, 0, qlen=480)  # short tail fragment: cov 0.83 -> kept
+    )
+    ani, af, n = parse_anib_blast(tsv, query_length=10_000)
+    assert n == 4
+    assert ani == pytest.approx((99.0 + 90.0 + 85.0 + 97.0) / 4)
+    assert af == pytest.approx(100 * (1000 + 750 + 900 + 400) / 10_000)
 
 
-def test_cal_ani_no_hits(tmp_path):
+def test_parse_anib_blast_no_hits(tmp_path):
     tsv = tmp_path / "empty.tsv"
     tsv.write_text("")
-    assert cal_ani(tsv) == 0.0
+    ani, af, n = parse_anib_blast(tsv, 1000)
+    assert math.isnan(ani) and af == 0 and n == 0
+
+
+def test_parse_skani_edges(tmp_path):
+    tsv = tmp_path / "skani.tsv"
+    tsv.write_text(
+        "Ref_file\tQuery_file\tANI\tAlign_fraction_ref\tAlign_fraction_query\tRef_name\tQuery_name\n"
+        "/x/a.fna\t/x/b.fna\t97.5\t90.1\t80.2\tca\tcb\n"
+    )
+    res = {(r.query, r.reference): r for r in parse_skani_edges(tsv, {"/x/a.fna": "a", "/x/b.fna": "b"})}
+    assert res[("b", "a")] == AniResult("b", "a", 97.5, 80.2)
+    assert res[("a", "b")] == AniResult("a", "b", 97.5, 90.1)
+
+
+def test_ani_tables_roundtrip(tmp_path):
+    pair = tmp_path / "p.tsv"
+    write_ani_pair(pair, AniResult("a", "b", 97.123456, 88.5))
+    assert read_ani_pair(pair) == AniResult("a", "b", 97.1235, 88.5)
+    results = [AniResult("a", "b", 97.0, 88.5), AniResult("b", "a", 96.0, 90.0)]
+    table, matrix = tmp_path / "t.tsv", tmp_path / "m.tsv"
+    write_ani_tables(results, ["a", "b", "c"], table, matrix)
+    rows = table.read_text().splitlines()
+    assert rows[0] == "genome1\tgenome2\tANI\tAF"
+    assert len(rows) == 1 + 6
+    assert "a\tc\tNA\tNA" in rows
+    m = [line.split("\t") for line in matrix.read_text().splitlines()]
+    assert m[0] == ["genome", "a", "b", "c"]
+    assert m[1] == ["a", "100", "97.0000", "NA"]
+    assert m[2][1] == "96.0000"
 
 
 def write_blastp(path, rows):

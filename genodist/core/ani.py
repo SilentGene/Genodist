@@ -1,37 +1,136 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""ANI from blastn tabular output.
+"""Average Nucleotide Identity.
 
-NOTE (PLAN R8/R9, phase 2): algorithm ported unchanged from the original scripts/utils.py.
+ANIb follows Goris et al. (2007) Int J Syst Evol Microbiol 57:81-91 as implemented in
+JSpecies / pyani (``pyani.anib.parse_blast_tab``):
+
+* the query genome is cut into consecutive 1020 nt fragments (tails kept);
+* fragments are searched with blastn against the reference genome;
+* for each fragment the first hit with
+  ``(length - gaps) / qlen > 0.7`` (alignable region) and
+  ``(length - gaps - mismatch) / qlen > 0.3`` (identity recalculated over the whole fragment)
+  is kept;
+* ANI is the mean BLAST percent identity of the kept hits;
+* the alignment fraction (AF) is the sum of their ``length - gaps`` over the query genome length.
+
+ANIb is directional (query vs reference); both directions are computed.
 """
 
-import sys
+import csv
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+ANIB_FRAGMENT_LENGTH = 1020
+ANIB_MIN_COVERAGE = 0.7
+ANIB_MIN_IDENTITY = 0.3
+# Column order matters for parse_anib_blast()
+ANIB_BLASTN_OUTFMT = "6 qseqid sseqid length mismatch pident nident qlen slen qstart qend sstart send positive ppos gaps"
+ANIB_BLASTN_ARGS = "-task blastn -xdrop_gap_final 150 -dust no -evalue 1e-15 -max_target_seqs 1"
+
+RESULT_COLUMNS = ("genome1", "genome2", "ANI", "AF")
 
 
-def cal_ani(blast_output, len_cut=100):
-    """Mean identity of the best hit of each query fragment (outfmt 6)."""
-    cvg_cut = 70
-    sum_id = 0.0
-    count = 0
-    seen = set()
-    with open(blast_output) as bl:
-        for line in bl:
+@dataclass(frozen=True)
+class AniResult:
+    """ANI of ``query`` against ``reference``.
+
+    ``ani`` is a percentage, or NaN when nothing aligned / not reported.
+    ``af`` is the percentage of the query genome covered by the alignments used.
+    """
+
+    query: str
+    reference: str
+    ani: float
+    af: float
+
+
+def parse_anib_blast(
+    blast_tab: str | Path,
+    query_length: int,
+    min_coverage: float = ANIB_MIN_COVERAGE,
+    min_identity: float = ANIB_MIN_IDENTITY,
+) -> tuple[float, float, int]:
+    """Return ``(ani_percent, af_percent, n_fragments_used)`` from ANIb blastn output.
+
+    ``blast_tab`` must use :data:`ANIB_BLASTN_OUTFMT`. ``ani_percent`` is NaN if no fragment passes.
+    """
+    used: set[str] = set()
+    pid_sum = 0.0
+    aligned = 0
+    with open(blast_tab) as fh:
+        for line in fh:
             cols = line.rstrip("\n").split("\t")
-            qseqid, pident, length = cols[0], float(cols[2]), int(cols[3])
-            if length < len_cut:
+            if len(cols) < 15:
                 continue
-            if qseqid in seen:
-                continue  # only use best hit for every query segment
-            seen.add(qseqid)
-            if (length * 100 / 1020) < cvg_cut:
-                continue
-            sum_id += pident
-            count += 1
-    if count == 0:
-        print(f"No valid hits found in BLAST result {blast_output}. ANI value is set to 0", file=sys.stderr)
-        return 0.0
-    return sum_id / count
+            qseqid = cols[0]
+            if qseqid in used:
+                continue  # keep only the first passing hit of each fragment
+            length, mismatch, qlen, gaps = int(cols[2]), int(cols[3]), int(cols[6]), int(cols[14])
+            aln_len = length - gaps
+            if aln_len / qlen > min_coverage and (aln_len - mismatch) / qlen > min_identity:
+                used.add(qseqid)
+                pid_sum += float(cols[4])
+                aligned += aln_len
+    if not used:
+        return math.nan, 0.0, 0
+    af = 100.0 * aligned / query_length if query_length > 0 else 0.0
+    return pid_sum / len(used), af, len(used)
 
 
-def write_value(outfile, genome1, genome2, value):
-    with open(outfile, "a") as f:
-        f.write(f"{genome1}\t{genome2}\t{value:2f}\n")
+def parse_skani_edges(path: str | Path, file_to_name: dict[str, str]) -> list[AniResult]:
+    """Results of ``skani triangle -E`` (both directions per reported pair).
+
+    skani reports one symmetric ANI per pair with an AF for each genome; pairs below its
+    screening threshold (~80% ANI) or minimum AF are absent from the output.
+    """
+    results = []
+    with open(path) as fh:
+        for row in csv.DictReader(fh, delimiter="\t"):
+            ref, qry = file_to_name[row["Ref_file"]], file_to_name[row["Query_file"]]
+            ani = float(row["ANI"])
+            results.append(AniResult(qry, ref, ani, float(row["Align_fraction_query"])))
+            results.append(AniResult(ref, qry, ani, float(row["Align_fraction_ref"])))
+    return results
+
+
+def _fmt(x: float, digits: int) -> str:
+    return "NA" if math.isnan(x) else f"{x:.{digits}f}"
+
+
+def write_ani_pair(path: str | Path, result: AniResult) -> None:
+    with open(path, "w") as fh:
+        fh.write("\t".join([result.query, result.reference, _fmt(result.ani, 4), _fmt(result.af, 2)]) + "\n")
+
+
+def read_ani_pair(path: str | Path) -> AniResult:
+    q, r, ani, af = Path(path).read_text().rstrip("\n").split("\t")
+    return AniResult(q, r, float("nan") if ani == "NA" else float(ani), float(af))
+
+
+def write_ani_tables(results: list[AniResult], names: list[str], table_path, matrix_path) -> None:
+    """Write the long table (all ordered pairs) and the square ANI matrix.
+
+    Pairs without a result are written as NA; the matrix diagonal is 100.
+    Matrix rows are the query (genome1), columns the reference (genome2).
+    """
+    by_pair = {(r.query, r.reference): r for r in results}
+    with open(table_path, "w") as fh:
+        fh.write("\t".join(RESULT_COLUMNS) + "\n")
+        for q in names:
+            for ref in names:
+                if q == ref:
+                    continue
+                r = by_pair.get((q, ref), AniResult(q, ref, math.nan, math.nan))
+                fh.write(f"{q}\t{ref}\t{_fmt(r.ani, 4)}\t{_fmt(r.af, 2)}\n")
+    with open(matrix_path, "w") as fh:
+        fh.write("\t".join(["genome", *names]) + "\n")
+        for q in names:
+            cells = []
+            for ref in names:
+                if q == ref:
+                    cells.append("100")
+                else:
+                    r = by_pair.get((q, ref))
+                    cells.append(_fmt(r.ani, 4) if r else "NA")
+            fh.write("\t".join([q, *cells]) + "\n")

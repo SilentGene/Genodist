@@ -50,7 +50,8 @@ genodist --help
 
 ```bash
 # ANI from genome sequences
-genodist ani -g genome_folder -o output_folder
+genodist ani -g genome_folder -o output_folder              # standard ANIb (default)
+genodist ani -g genome_folder -o output_folder -m skani     # fast, for many genomes
 
 # AAI from genome sequences (genes predicted with Prodigal) or from protein sequences
 genodist aai -g genome_folder -o output_folder
@@ -68,6 +69,16 @@ genodist ani -g genome_folder -o output_folder -- --forceall
 ```
 
 Each input file is one genome; its name without the extension is used as the genome name.
+
+### ANI methods
+
+| `--method` | Description |
+|---|---|
+| `anib` (default) | ANIb as defined by Goris et al. (2007) and implemented in JSpecies/pyani: the query genome is cut into consecutive 1020 nt fragments, searched with blastn against the reference; fragments aligning over >70% of their length with >30% identity (recalculated over the whole fragment) are kept, and ANI is the mean identity of their best hits. Directional: both A→B and B→A are reported. |
+| `skani` | [skani](https://github.com/bluenote-1577/skani) (Shaw & Yu 2023). Much faster and suited to hundreds of genomes; ANI is symmetric. Pairs below ~80% ANI are not estimated and are reported as `NA`. |
+
+Outputs: `ANI_results.tsv` (genome1, genome2, ANI, AF = % of genome1 aligned), `ANI_matrix.tsv`
+(rows = query, columns = reference) and `ANI_heatmap.pdf`.
 Re-running the same command resumes an interrupted analysis. Intermediate files are kept in
 `output_folder/intermediate/` and logs in `output_folder/logs/`.
 

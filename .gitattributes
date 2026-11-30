@@ -1,0 +1,2 @@
+# GitHub syntax highlighting / diff handling for the pixi lock file
+pixi.lock merge=binary linguist-language=YAML linguist-generated=true

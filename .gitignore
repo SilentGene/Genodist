@@ -11,3 +11,10 @@ __pycache__/
 
 # Other folders
 old_scripts/
+
+# Build / packaging
+build/
+dist/
+
+# pixi environments (pixi.lock IS committed)
+.pixi/

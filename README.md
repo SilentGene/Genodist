@@ -1,7 +1,6 @@
 # 🧬 GenoDist
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://semver.org)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
 > 🔬 A Snakemake-based bioinformatics tool for efficiently calculating genomic distances among multiple genomes using diverse metrics, including ANI, AAI, 16S rRNA genes, housekeeping genes, and pan-genome information.
 
@@ -27,16 +26,24 @@ GenoDist is a versatile bioinformatics software designed to analyze genomic rela
 
 ## 🛠️ Installation
 
-### From Source
+GenoDist relies on external tools (BLAST+, DIAMOND, Prodigal, skani) from bioconda, so install it into a
+conda or pixi environment rather than with plain `pip`.
+
+### With pixi
 ```bash
 git clone https://github.com/SilentGene/Genodist.git
-cd genodist
-pip install .
+cd Genodist
+pixi install
+pixi run genodist --help
 ```
 
-### From Conda
+### With conda / mamba
 ```bash
-NOT read yet. To be configured.
+git clone https://github.com/SilentGene/Genodist.git
+cd Genodist
+conda env create -f environment.yaml
+conda activate genodist
+genodist --help
 ```
 
 ## 📖 Usage
@@ -55,7 +62,7 @@ genodist ani -i genome_folder -o output_folder -t 8 -e fa  # from genome sequenc
 
 ## 📄 License
 
-Distributed under the GNU General Public License v3.0. See `LICENSE` for more information.
+Distributed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). See `LICENSE` for more information.
 
 _What a time to be alive!_
 

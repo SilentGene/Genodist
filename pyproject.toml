@@ -1,30 +1,77 @@
 [build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "genodist"
-dynamic = ["version"]
-description = "Genomic Distance Analysis Tool"
+version = "0.2.0"
+description = "Genomic distance analysis among multiple genomes (ANI, AAI, POCP, marker-gene and pan-genome trees)"
 readme = "README.md"
-license = "GPL-3.0-only"
+license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "Heyu Lin", email = "heyu.lin@qut.edu.au" }]
-requires-python = ">=3.8"
+requires-python = ">=3.11"
 dependencies = [
-    "ruamel.yaml>=0.15.99",
-    "snakemake>=8.0.0",
+    "snakemake>=9.0",
+    "typer>=0.12",
+    "rich>=13",
+    "ruamel.yaml>=0.18",
+    "pandas>=2.2",
+    "seaborn>=0.13",
 ]
-classifiers = ["Topic :: Scientific/Engineering :: Bio-Informatics"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+
+[project.urls]
+Homepage = "https://github.com/SilentGene/Genodist"
+Issues = "https://github.com/SilentGene/Genodist/issues"
 
 [project.scripts]
 genodist = "genodist.genodist:main"
 
-[tool.setuptools.dynamic]
-version = { attr = "genodist.__version__" }
+# ---------------------------------------------------------------- hatch ----
+[tool.hatch.build.targets.wheel]
+packages = ["genodist"]
 
-[tool.setuptools.packages.find]
-include = ["genodist*"]
+# Explicit allow-list: hatch does not read .git/info/exclude, so private
+# files (CLAUDE.md, AIM.md, PLAN.md, .claude.tmp/) must never be picked up.
+[tool.hatch.build.targets.sdist]
+include = [
+    "genodist/",
+    "tests/",
+    "README.md",
+    "LICENSE",
+    "pyproject.toml",
+    "environment.yaml",
+]
 
-[tool.setuptools.package-data]
-genodist = ["Snakefile", "modules/*.smk", "envs/*.yaml"]
+# ----------------------------------------------------------------- pixi ----
+# External bioinformatics tools are not on PyPI, so everything runs from one
+# conda-forge/bioconda environment. Keep in sync with environment.yaml.
+[tool.pixi.workspace]
+channels = ["conda-forge", "bioconda"]
+platforms = ["linux-64", "osx-64", "osx-arm64"]
+
+[tool.pixi.dependencies]
+python = ">=3.11"
+snakemake-minimal = ">=9.0"
+typer = ">=0.12"
+rich = ">=13"
+"ruamel.yaml" = ">=0.18"
+pandas = ">=2.2"
+seaborn = ">=0.13"
+blast = ">=2.15"
+diamond = ">=2.1"
+prodigal = ">=2.6"
+skani = ">=0.2"
+pytest = ">=8"
+
+[tool.pixi.pypi-dependencies]
+genodist = { path = ".", editable = true }
+
+[tool.pixi.tasks]
+test = "pytest"

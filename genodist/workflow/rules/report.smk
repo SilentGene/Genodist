@@ -5,7 +5,7 @@ from genodist.core.tree import build_trees
 
 
 wildcard_constraints:
-    metric="ANI|AAI|POCP|16S|bac120|ar53|UBCG|COG27|COG25",
+    metric="ANI|AAI|POCP|16S|bac120|ar53|UBCG|COG27|COG25|CoreGenome|GeneContent",
 
 
 rule distance_trees:

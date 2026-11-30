@@ -160,3 +160,39 @@ def test_markers(tmp_path, marker_set, metric, tree):
     tree_text = (out / f"{metric}_{tree}.nwk").read_text()
     assert all(r["genome"] in tree_text for r in rows)
 
+
+def test_pangenome_orthofinder(tmp_path):
+    out = tmp_path / "pan"
+    run(["pangenome", "-p", str(DATA / "proteins"), "-o", str(out), "--tree", "fasttree"])
+    jac = read_pairs(out / "GeneContent_results.tsv", "jaccard")
+    # from RefSeq proteins, strain-level annotation differences keep same-species values ~95, not ~100
+    assert jac[SAME_SPECIES] > jac[SAME_GENUS] > 80 > 50 > jac[("Ctrachomatis_D_UW3", "Wchondrophila_WSU86")]
+    tree = (out / "SpeciesTree_STAG.nwk").read_text()
+    assert "Ctrachomatis_D_UW3" in tree and "Wchondrophila_WSU86" in tree
+    summary = (out / "Pangenome_summary.txt").read_text()
+    n_sco = int(next(line.split("\t")[1] for line in summary.splitlines() if line.startswith("Single-copy core")))
+    assert n_sco > 400
+
+
+def test_pangenome_panaroo_within_species(tmp_path):
+    ctr = DATA / "ctrachomatis" / "genomes"
+    if not ctr.is_dir():
+        pytest.skip("run `pixi run fetch-testdata` to get the C. trachomatis strains")
+    out = tmp_path / "pan"
+    run(["pangenome", "-m", "panaroo", "-g", str(ctr), "-o", str(out), "--tree", "fasttree"])
+    summary = (out / "Pangenome_summary.txt").read_text()
+    n_core = int(next(line.split("\t")[-1] for line in summary.splitlines() if line.startswith("Core genes")))
+    assert n_core > 800
+    jac = read_pairs(out / "GeneContent_results.tsv", "jaccard")
+    assert min(v for v in jac.values()) > 97
+    # serovar groups: ocular A + C, urogenital D + J
+    tree = (out / "CoreGenome_fasttree.nwk").read_text()
+    assert all(n in tree for n in ("Ctr_A_HAR13", "Ctr_C_TW3", "Ctr_D_UW3", "Ctr_J_UW36", "Ctr_L2_434"))
+    core = read_pairs(out / "CoreGenome_results.tsv", "identity")
+    assert core[("Ctr_A_HAR13", "Ctr_C_TW3")] > core[("Ctr_A_HAR13", "Ctr_L2_434")]
+
+
+def test_pangenome_panaroo_rejects_divergent(tmp_path):
+    r = cli.invoke(app, ["pangenome", "-m", "panaroo", "-g", str(DATA / "genomes"), "-o", str(tmp_path / "pan")])
+    assert r.exit_code != 0
+

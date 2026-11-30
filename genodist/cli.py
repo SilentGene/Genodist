@@ -22,7 +22,7 @@ console = Console(stderr=True)
 
 app = typer.Typer(
     name="genodist",
-    help="GenoDist: genomic distances among multiple genomes (ANI, AAI, POCP, 16S rRNA, marker-gene trees).\n\n"
+    help="GenoDist: genomic distances among multiple genomes (ANI, AAI, POCP, 16S rRNA, marker-gene and pan-genome trees).\n\n"
     "Extra Snakemake options can be passed after '--', e.g. [bold]genodist ani ... -- --forceall[/bold]",
     no_args_is_help=True,
     add_completion=False,
@@ -83,6 +83,10 @@ def _summary(title: str, rows: dict[str, object]) -> None:
 
 _DESCRIPTIONS = {
     "summary.tsv": "per-genome copies / completeness and which genomes were used",
+    "summary.txt": "pan-genome summary (gene families, core genes)",
+    "presence_absence.Rtab": "gene family presence/absence matrix",
+    "alignment.aln": "core-genome alignment",
+    "STAG.nwk": "OrthoFinder species tree (STAG, rooted with STRIDE)",
     "markers.tsv": "copies of every marker in every genome",
     "alignment.faa": "concatenated marker alignment (match columns)",
     "sequences.fna": "longest 16S rRNA copy of each genome",
@@ -437,6 +441,68 @@ def markers(
                  f"{metric}_{tree.value}.nwk", *output_files(metric)],
         options={"marker_set": marker_set.value, "marker_db": str(db), "tree_program": tree.value,
                  "min_completeness": min_completeness},
+    )  # fmt: skip
+
+
+class PangenomeMethod(str, Enum):
+    orthofinder = "orthofinder"
+    panaroo = "panaroo"
+
+
+class CleanMode(str, Enum):
+    strict = "strict"
+    moderate = "moderate"
+    sensitive = "sensitive"
+
+
+@app.command(context_settings=PASSTHROUGH)
+def pangenome(
+    ctx: typer.Context,
+    output: OutputOpt,
+    genomes: ProteinGenomesOpt = None,
+    proteins: ProteinsOpt = None,
+    method: Annotated[
+        PangenomeMethod,
+        typer.Option(
+            "-m", "--method",
+            help="[bold]orthofinder[/bold]: OrthoFinder 3, from strains to different families (default). "
+            "[bold]panaroo[/bold]: genomes of one species; corrects annotation errors; needs --genomes.",
+        ),
+    ] = PangenomeMethod.orthofinder,
+    tree: Annotated[
+        TreeProgram,
+        typer.Option("--tree", help="Core-genome tree: [bold]iqtree[/bold] (ModelFinder + UFBoot) or [bold]fasttree[/bold]."),
+    ] = TreeProgram.iqtree,
+    clean_mode: Annotated[
+        CleanMode, typer.Option("--clean-mode", help="Panaroo only: stringency of graph cleaning.")
+    ] = CleanMode.strict,
+    core_threshold: Annotated[
+        float, typer.Option("--core-threshold", min=0.5, max=1.0, help="Panaroo only: fraction of genomes a core gene is in.")
+    ] = 0.95,
+    ext: ExtOpt = None,
+    threads: ThreadsOpt = None,
+    dry_run: DryRunOpt = False,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Pan-genome: core-genome tree, gene-content (presence/absence) similarity, and (OrthoFinder) species tree."""
+    found, input_type, src = _protein_inputs(genomes, proteins, ext)
+    if method is PangenomeMethod.panaroo and input_type != "dna":
+        _fail("Panaroo needs genome sequences: use --genomes, or --method orthofinder with proteins.")
+    if len(found) < 3:
+        _fail("The pan-genome workflow needs at least 3 genomes.")
+    summary = {"Input": src, "Method": method.value, "Tree": tree.value}
+    if method is PangenomeMethod.panaroo:
+        summary |= {"Panaroo clean mode": clean_mode.value, "Core threshold": core_threshold}
+    results = ["Pangenome_summary.txt", "Pangenome_presence_absence.Rtab", "CoreGenome_alignment.aln",
+               f"CoreGenome_{tree.value}.nwk"]  # fmt: skip
+    if method is PangenomeMethod.orthofinder:
+        results.append("SpeciesTree_STAG.nwk")
+    _execute(
+        ctx, "pangenome", input_type, found, output, threads, dry_run, verbose,
+        summary=summary,
+        results=[*results, *output_files("CoreGenome"), *output_files("GeneContent")],
+        options={"pangenome_method": method.value, "panaroo_clean_mode": clean_mode.value,
+                 "core_threshold": core_threshold, "tree_program": tree.value},
     )  # fmt: skip
 
 

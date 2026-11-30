@@ -37,6 +37,8 @@ LABELS = {
     "UBCG": "UBCG marker identity (%)",
     "COG27": "COG27 marker identity (%)",
     "COG25": "COG25 marker identity (%)",
+    "CoreGenome": "core-genome identity (%)",
+    "GeneContent": "gene content similarity (Jaccard, %)",
 }
 # Sequential blue ramp, steps 100 -> 700 (light = low similarity, dark = high)
 BLUES = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]

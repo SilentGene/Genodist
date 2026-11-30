@@ -12,7 +12,7 @@
 - [x] Housekeeping genes - GTDB bac120 / ar53
 - [x] Housekeeping genes - UBCG (92 genes)
 - [x] Housekeeping genes - 27 conserved COGs across the tree of life (Moody et al. 2022)
-- [ ] Pan-genome
+- [x] Pan-genome (OrthoFinder 3 / Panaroo): core-genome tree, species tree and gene-content similarity
 
 ## 📊 Overview
 
@@ -28,7 +28,7 @@ GenoDist is a versatile bioinformatics software designed to analyze genomic rela
 
 ## 🛠️ Installation
 
-GenoDist relies on external tools (BLAST+, DIAMOND, Prodigal, skani, barrnap, HMMER, MAFFT, trimAl, IQ-TREE, FastTree) from bioconda, so install it into a
+GenoDist relies on external tools (BLAST+, DIAMOND, Prodigal, skani, barrnap, HMMER, MAFFT, trimAl, IQ-TREE, FastTree, OrthoFinder, Panaroo) from bioconda, so install it into a
 conda or pixi environment rather than with plain `pip`.
 
 ### With pixi
@@ -67,6 +67,10 @@ genodist pocp -p protein_folder -o output_folder
 genodist download markers -o markerdb                  # or: --from-gtdbtk $GTDBTK_DATA_PATH
 genodist markers --db markerdb -s bac120 -g genome_folder -o output_folder
 #   -s bac120 | ar53 (GTDB), ubcg (92 UBCG genes), cog27 | cog25 (Moody et al. 2022); or export GENODIST_MARKER_DB=markerdb
+
+# Pan-genome: core-genome tree, species tree and gene-content (presence/absence) similarity
+genodist pangenome -g genome_folder -o output_folder                # OrthoFinder 3 (default; -p also works)
+genodist pangenome -g genome_folder -o output_folder -m panaroo     # strains of one species
 
 # 16S rRNA tree and pairwise identities
 genodist 16s -g genome_folder -o output_folder                    # IQ-TREE (default)
@@ -179,6 +183,34 @@ Outputs (`<S>` = `bac120`, `ar53`, `UBCG`, `COG27` or `COG25`): `<S>_summary.tsv
 `<S>_matrix.tsv`, distance matrix, UPGMA/NJ trees and heatmap.
 Re-running the same command resumes an interrupted analysis. Intermediate files are kept in
 `output_folder/intermediate/` and logs in `output_folder/logs/`.
+
+
+### Pan-genome
+
+| `--method` | Use for | How gene families are built |
+|---|---|---|
+| `orthofinder` (default) | anything from strains of a species to different families | [OrthoFinder 3](https://github.com/OrthoFinder/OrthoFinder) orthogroups (DIAMOND all-vs-all, length/distance-normalised scores, MCL; no fixed identity cut-off) |
+| `panaroo` | strains of **one species** | [Panaroo](https://github.com/gtonkinhill/panaroo) (`--clean-mode`, default `strict`); corrects fragmented / missing / contaminating gene calls, so gene presence/absence between strains is more reliable |
+
+Panaroo clusters at high identity (CD-HIT 98%, families ≥ 70%), so genomes of different species share few or
+no core genes: GenoDist warns below 50 core genes and stops with an explanation when there are none.
+On the test data, five *Chlamydia* species gave 9 Panaroo core genes but 563 single-copy orthogroups with
+OrthoFinder; within *C. trachomatis*, Panaroo's gene-content similarities were 1–2 points higher than
+OrthoFinder's, reflecting its annotation-error correction.
+
+Trees and pairwise measures (the same file names for both methods):
+
+* **CoreGenome**: OrthoFinder — protein alignments (MAFFT) of the single-copy orthogroups present in all
+  genomes, concatenated and trimmed with trimAl; Panaroo — its core-gene nucleotide alignment
+  (`--core-threshold`, default 0.95). Tree with IQ-TREE (ModelFinder + UFBoot) or FastTree (`--tree`), and
+  pairwise identity over shared alignment columns.
+* **GeneContent**: Jaccard similarity of gene families present (shared / present in either genome × 100;
+  genome-specific genes count as families), with distance matrix, UPGMA/NJ trees and heatmap.
+* **SpeciesTree_STAG.nwk** (OrthoFinder only): OrthoFinder's species tree from all orthogroup gene trees
+  (STAG), rooted with STRIDE.
+
+Other outputs: `Pangenome_summary.txt`, `Pangenome_presence_absence.Rtab` (families × genomes) and
+`CoreGenome_alignment.aln`. At least 3 genomes are needed.
 
 ## 📄 License
 

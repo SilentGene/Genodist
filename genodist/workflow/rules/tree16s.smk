@@ -97,7 +97,8 @@ rule rrna_align:
         "logs/16s/mafft.log",
     threads: max(1, min(8, workflow.cores))
     shell:
-        "mafft --auto --thread {threads} {input} > {output} 2> {log}"
+        # --threadit 0: no multithreading in iterative refinement, which would make results irreproducible
+        "mafft --auto --thread {threads} --threadit 0 {input} > {output} 2> {log}"
 
 
 rule rrna_trim:

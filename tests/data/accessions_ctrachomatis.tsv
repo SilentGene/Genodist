@@ -1,0 +1,8 @@
+# Five Chlamydia trachomatis strains (different serovars) for the within-species pan-genome test (Panaroo).
+# Downloaded by `pixi run fetch-testdata` into tests/data/ctrachomatis/genomes|proteins/.
+name	accession	organism	family
+Ctr_D_UW3	GCF_000008725.1	Chlamydia trachomatis D/UW-3/CX	Chlamydiaceae
+Ctr_A_HAR13	GCF_000012125.1	Chlamydia trachomatis A/HAR-13	Chlamydiaceae
+Ctr_L2_434	GCF_000068585.1	Chlamydia trachomatis L2/434/Bu	Chlamydiaceae
+Ctr_J_UW36	GCF_047417355.1	Chlamydia trachomatis J/UW-36/Cx	Chlamydiaceae
+Ctr_C_TW3	GCF_047420695.1	Chlamydia trachomatis C/TW-3/OT	Chlamydiaceae

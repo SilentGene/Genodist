@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import re
 
-MODES = ("ani", "aai", "pocp", "16s", "markers")
+MODES = ("ani", "aai", "pocp", "16s", "markers", "pangenome")
 MODE = config.get("mode")
 if MODE not in MODES:
     raise ValueError(f"config['mode'] must be one of {MODES}, got {MODE!r}")

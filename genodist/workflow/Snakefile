@@ -36,6 +36,11 @@ elif MODE == "markers":
     include: "rules/proteins.smk"
     include: "rules/markers.smk"
 
+elif MODE == "pangenome":
+
+    include: "rules/proteins.smk"
+    include: "rules/pangenome.smk"
+
 
 include: "rules/report.smk"
 

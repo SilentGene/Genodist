@@ -76,6 +76,8 @@ mafft = ">=7.5"
 trimal = ">=1.4"
 iqtree = ">=2.3"
 fasttree = ">=2.1"
+panaroo = ">=1.5"
+orthofinder = ">=3.0"
 pytest = ">=8"
 
 [tool.pixi.pypi-dependencies]
@@ -83,7 +85,7 @@ genodist = { path = ".", editable = true }
 
 [tool.pixi.tasks]
 test = "pytest"
-fetch-testdata = "python tests/data/fetch_testdata.py"
+fetch-testdata = "python tests/data/fetch_testdata.py && python tests/data/fetch_testdata.py -a tests/data/accessions_ctrachomatis.tsv -o tests/data/ctrachomatis"
 
 # ---------------------------------------------------------------- pytest ---
 [tool.pytest.ini_options]

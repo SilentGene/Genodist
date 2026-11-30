@@ -25,6 +25,8 @@ dependencies:
   - trimal >=1.4
   - iqtree >=2.3
   - fasttree >=2.1
+  - panaroo >=1.5
+  - orthofinder >=3.0
   - pip
   - pip:
       - -e .

@@ -1,3 +1,30 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "genodist"
+dynamic = ["version"]
+description = "Genomic Distance Analysis Tool"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{ name = "Heyu Lin", email = "heyu.lin@qut.edu.au" }]
+requires-python = ">=3.8"
+dependencies = [
+    "ruamel.yaml>=0.15.99",
+    "snakemake>=8.0.0",
+]
+classifiers = ["Topic :: Scientific/Engineering :: Bio-Informatics"]
+
+[project.scripts]
+genodist = "genodist.genodist:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "genodist.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["genodist*"]
+
+[tool.setuptools.package-data]
+genodist = ["Snakefile", "modules/*.smk", "envs/*.yaml"]

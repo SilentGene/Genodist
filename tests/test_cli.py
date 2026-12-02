@@ -63,3 +63,8 @@ def test_markers_requires_database(tmp_path, synth_proteins, monkeypatch):
     r = cli.invoke(app, ["markers", "-p", str(synth_proteins), "-o", str(tmp_path / "o"), "--db", str(tmp_path / "db")])
     assert r.exit_code == 2 and "manifest.json" in r.output
 
+
+
+def test_unknown_reference(tmp_path, synth_genomes):
+    r = cli.invoke(app, ["ani", "-g", str(synth_genomes), "-o", str(tmp_path), "-r", "nope", "-n"])
+    assert r.exit_code == 2 and "--reference" in r.output

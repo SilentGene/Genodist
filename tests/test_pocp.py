@@ -50,6 +50,7 @@ def test_pocp_pair(tmp_path):
     r = pocp_pair("A", "B", ab, ba, proteins1=4, proteins2=6)
     assert (r.conserved1, r.conserved2) == (2, 1)
     assert r.pocp == pytest.approx(100 * 3 / 10)
+    assert (r.conserved_frac1, r.conserved_frac2) == pytest.approx((50.0, 100 / 6))
     assert r.swapped() == PocpResult("B", "A", r.pocp, 1, 2, 6, 4)
 
 
@@ -68,6 +69,6 @@ def test_pocp_tables(tmp_path):
     table, matrix = tmp_path / "t.tsv", tmp_path / "m.tsv"
     write_pocp_tables([r], ["a", "b"], table, matrix)
     lines = table.read_text().splitlines()
-    assert lines[0] == "genome1\tgenome2\tPOCP\tconserved1\tconserved2\tproteins1\tproteins2"
-    assert lines[2] == "b\ta\t30.0000\t1\t2\t6\t4"
+    assert lines[0] == "genome1\tgenome2\tPOCP\tconserved1\tconserved2\tproteins1\tproteins2\tconserved_frac1\tconserved_frac2"
+    assert lines[2] == "b\ta\t30.0000\t1\t2\t6\t4\t16.67\t50.00"
     assert matrix.read_text().splitlines()[1] == "a\t100\t30.0000"

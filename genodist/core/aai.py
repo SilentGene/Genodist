@@ -11,7 +11,8 @@ widely used implementation of the Konstantinidis & Tiedje (2005) approach:
 * proteins A and B are orthologs if each is a best hit of the other (one RBH per protein);
 * the identity of an RBH is the mean of the A->B and B->A identities;
 * AAI is the mean (and SD, population) of RBH identities;
-* OF (orthologous fraction) = number of RBHs / min(proteins in A, proteins in B) x 100.
+* OF (orthologous fraction) = number of RBHs / min(proteins in A, proteins in B) x 100;
+  OF1 and OF2 = number of RBHs / proteins of genome1 (genome2) x 100.
 
 AAI is symmetric, so each unordered genome pair is computed once.
 """
@@ -28,7 +29,7 @@ AAI_MIN_COVERAGE = 70.0
 AAI_MAX_EVALUE = 1e-5
 # Tabular output fields for blastp and diamond (both accept this list after "6")
 SEARCH_OUTFMT_FIELDS = "qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qlen slen"
-RESULT_COLUMNS = ("genome1", "genome2", "AAI", "SD", "orthologs", "proteins1", "proteins2", "OF")
+RESULT_COLUMNS = ("genome1", "genome2", "AAI", "SD", "orthologs", "proteins1", "proteins2", "OF", "OF1", "OF2")
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,15 @@ class AaiResult:
     proteins1: int
     proteins2: int
     of: float  # % orthologous fraction
+
+    @property
+    def of1(self) -> float:
+        """% of the proteins of genome1 that have an ortholog in genome2."""
+        return 100.0 * self.orthologs / self.proteins1 if self.proteins1 else math.nan
+
+    @property
+    def of2(self) -> float:
+        return 100.0 * self.orthologs / self.proteins2 if self.proteins2 else math.nan
 
     def swapped(self) -> "AaiResult":
         return AaiResult(
@@ -120,7 +130,7 @@ def aai_pair(
 
 
 def _row(r: AaiResult) -> list[str]:
-    return [r.genome1, r.genome2, fmt(r.aai, 4), fmt(r.sd, 4), str(r.orthologs), str(r.proteins1), str(r.proteins2), fmt(r.of, 2)]
+    return [r.genome1, r.genome2, fmt(r.aai, 4), fmt(r.sd, 4), str(r.orthologs), str(r.proteins1), str(r.proteins2), fmt(r.of, 2), fmt(r.of1, 2), fmt(r.of2, 2)]
 
 
 def write_aai_pair(path: str | Path, result: AaiResult) -> None:

@@ -8,6 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from genodist.cli import app
+from genodist.core.synteny import summary_outputs
 from genodist.core.tree import output_files
 
 pytestmark = pytest.mark.workflow
@@ -20,7 +21,7 @@ def read_pairs(path, column):
 
 
 def assert_report(out, metric):
-    for f in output_files(metric):
+    for f in output_files(metric) + summary_outputs(metric):
         assert (out / f).stat().st_size > 0, f
     tree = (out / f"{metric}_UPGMA.nwk").read_text()
     assert all(g in tree for g in ("synA", "synB", "synC"))
@@ -45,6 +46,21 @@ def test_ani(tmp_path, synth_genomes, method):
     assert ani[("synA", "synC")] < 90
     assert (out / "ANI_matrix.tsv").read_text().startswith("genome\tsynA\tsynB\tsynC\n")
     assert_report(out, "ANI")
+    if method == "anib":  # skani mode needs minimap2 for the plots
+        assert (out / "ANI_clusters.tsv").read_text().count("\t1\t2\n") == 2  # synA + synB: one species
+    plots = out / "plots" / "ANI"
+    # 3 genomes: every pair, every genome's identity profile, and the linear plot
+    assert sorted(p.name for p in (plots / "dotplot").glob("*.png")) == [
+        "synB_vs_synA.png", "synC_vs_synA.png", "synC_vs_synB.png"]  # fmt: skip
+    assert len(list((plots / "profile").glob("*.pdf"))) == 3 and (plots / "linear.png").stat().st_size > 0
+
+
+def test_ani_reference_plots(tmp_path, synth_genomes):
+    out = tmp_path / "ani"
+    run(["ani", "-g", str(synth_genomes), "-o", str(out), "--reference", "synB"])
+    plots = out / "plots" / "ANI"
+    assert sorted(p.name for p in (plots / "dotplot").glob("*.pdf")) == ["synA_vs_synB.pdf", "synC_vs_synB.pdf"]
+    assert [p.name for p in (plots / "profile").glob("*.pdf")] == ["synB.pdf"]
 
 
 @pytest.mark.parametrize(("flag", "program"), [("-g", "blast"), ("-p", "blast"), ("-p", "diamond")])
@@ -63,6 +79,13 @@ def test_aai(tmp_path, synth_genomes, synth_proteins, flag, program):
     assert orthologs[("synA", "synB")] == 45
     assert orthologs[("synA", "synC")] == 38 if flag == "-p" else 34 <= orthologs[("synA", "synC")] <= 38
     assert_report(out, "AAI")
+    # gene-order plots need gene coordinates: Prodigal (-g), not the synthetic protein headers (-p)
+    plots = out / "plots" / "AAI"
+    if flag == "-g":
+        assert len(list((plots / "dotplot").glob("*.png"))) == 3 and (plots / "linear.pdf").exists()
+        assert not (plots / "profile").exists()
+    else:
+        assert not plots.exists()
 
 
 def test_rerun_is_noop_and_resumes(tmp_path, synth_proteins):

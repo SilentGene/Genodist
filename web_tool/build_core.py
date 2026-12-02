@@ -16,7 +16,7 @@ SRC = HERE.parent / "genodist"
 DEST = HERE / "py" / "genodist"
 # pure-Python modules (numpy/scipy only) used by the web tool
 MODULES = ["__init__.py", "core/__init__.py", "core/fasta.py", "core/ani.py", "core/aai.py",
-           "core/pocp.py", "core/tables.py", "core/tree.py"]  # fmt: skip
+           "core/pocp.py", "core/synteny.py", "core/tables.py", "core/tree.py"]  # fmt: skip
 
 
 def main() -> None:

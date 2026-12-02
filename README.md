@@ -24,11 +24,12 @@ allocations (PBS/Slurm).
 | `genodist download markers` | HMM database for `markers` | — | Pfam 33.1, TIGRFAM 15.0, Moody et al. 2022 | — |
 
 Every similarity measure comes with a long table, a matrix, a distance matrix, UPGMA and neighbour-joining
-trees and a clustered heatmap.
+trees and a clustered heatmap. ANI, AAI and POCP add a scatter plot of all pairs and, for small genome sets
+or against a chosen reference genome, dot plots, identity profiles and a linear synteny plot.
 
 ## 🛠️ Installation
 
-GenoDist relies on external tools from bioconda (BLAST+, DIAMOND, Prodigal, skani, barrnap, HMMER, MAFFT,
+GenoDist relies on external tools from bioconda (BLAST+, DIAMOND, Prodigal, skani, minimap2, barrnap, HMMER, MAFFT,
 trimAl, IQ-TREE, FastTree, OrthoFinder, Panaroo), all installed into **one** environment.
 
 **With [pixi](https://pixi.sh)**
@@ -61,6 +62,7 @@ export GENODIST_MARKER_DB=$PWD/markerdb         # or pass --db markerdb
 
 ```bash
 genodist ani -g genomes/ -o out_ani                        # ANIb (default); -m skani for many genomes
+genodist ani -g genomes/ -o out_ani -r MyIsolate           # also plots every genome against MyIsolate
 genodist aai -p proteins/ -o out_aai --program diamond     # or -g genomes/ (genes predicted with Prodigal)
 genodist pocp -g genomes/ -o out_pocp
 genodist 16s -g genomes/ -o out_16s                        # --tree fasttree for speed
@@ -99,6 +101,44 @@ Every similarity measure `<M>` (`ANI`, `AAI`, `POCP`, `16S`, `bac120`, `ar53`, `
 | `<M>_UPGMA.nwk`, `<M>_NJ.nwk` | UPGMA and neighbour-joining trees from the distance matrix (Newick) |
 | `<M>_heatmap.pdf`, `.png` | heatmap ordered by UPGMA clustering; values written in the cells for up to 30 genomes |
 
+### Comparison plots (ANI, AAI, POCP)
+
+Made for any number of genomes:
+
+| File | Content |
+|---|---|
+| `ANI_scatter` | ANI against AF for every ordered pair, with the 95% ANI / 60% AF species guides |
+| `AAI_scatter` | AAI against the orthologous fraction for every pair |
+| `POCP_scatter` | POCP against the proteome size ratio (smaller / larger) for every pair, with the 50% genus guide; POCP tends to be lower for proteomes of very different size |
+| `ANI_clusters.tsv`, `POCP_clusters.tsv` | genomes grouped at 95% ANI (species) / 50% POCP (genus): the UPGMA tree cut at that similarity (average linkage, as dRep) |
+
+Pairwise plots, in `plots/<M>/` (PDF and PNG). Controlled by `--synteny auto|always|never` and
+`-r/--reference`:
+
+* `auto` (default): every pair when there are **at most 6 genomes**; otherwise none, unless a reference is given;
+* `-r NAME`: every other genome against `NAME` (number of plots grows linearly with the number of genomes);
+  the linear plot shows `NAME` and its 5 most similar genomes;
+* `always`: every pair, whatever the number of genomes (N × (N − 1) / 2 dot plots); `never`: none.
+
+| Plot | Content |
+|---|---|
+| `dotplot/<query>_vs_<reference>` | reference on x, query on y; blue = same orientation, orange = inverted. Shows rearrangements, inversions, insertions and deletions. The subtitle gives the coverage of both genomes used for the metric (AF1/AF2, OF1/OF2 or conserved_frac1/2) |
+| `profile/<reference>` (ANI only) | identity of every other genome along the reference, in windows (~500 per genome); gaps = not aligned |
+| `linear` | genomes as horizontal bars in UPGMA order, with blocks of matching sequence between neighbours (darker = higher identity) |
+
+The alignments come from the analyses themselves wherever possible:
+
+* **ANIb**: the hit of each 1020-nt fragment used for ANI (no extra computation).
+* **skani**: skani reports no coordinates, so the plotted pairs are aligned with
+  [minimap2](https://github.com/lh3/minimap2) (`-x asm20`). minimap2 finds little below ~85% ANI; use ANIb
+  (or AAI) plots for more distant genomes.
+* **AAI / POCP**: orthologs (reciprocal best hits with the AAI thresholds, also in POCP runs) placed at their
+  gene coordinates. Protein-level synteny still shows conserved gene order between genera, where nucleotide
+  alignments find almost nothing. Coordinates come from Prodigal; protein input (`-p`) is plotted only if its
+  headers are in Prodigal format (`>contig_N # start # end # strand # ...`).
+
+Contigs of draft genomes are ordered by where they match the reference (contigs are not reverse-complemented).
+
 ## 📖 Methods
 
 ### ANI
@@ -108,8 +148,9 @@ Every similarity measure `<M>` (`ANI`, `AAI`, `POCP`, `16S`, `bac120`, `ar53`, `
 | `anib` (default) | ANIb as defined by Goris et al. (2007) and implemented in JSpecies/pyani: the query genome is cut into consecutive 1020-nt fragments (tails kept) and searched with BLASTN against the reference; fragments aligning over > 70% of their length with > 30% identity (recalculated over the whole fragment) are kept, and ANI is the mean identity of their best hits. Directional: A→B and B→A are both reported. |
 | `skani` | [skani](https://github.com/bluenote-1577/skani) (Shaw & Yu 2023). Much faster, suited to hundreds of genomes; symmetric. Pairs below ~80% ANI are not estimated and are reported as `NA`. |
 
-`ANI_results.tsv`: genome1, genome2, ANI, AF (% of genome1 aligned). skani's AF is defined differently
-from ANIb's and is much lower for distant pairs.
+`ANI_results.tsv`: genome1, genome2, ANI, AF (% of genome1 aligned to genome2), AF1 (= AF) and AF2
+(% of genome2 aligned to genome1, from the reverse direction), so that each row shows the coverage of both
+genomes. skani's AF is defined differently from ANIb's and is much lower for distant pairs.
 
 ### AAI
 
@@ -120,7 +161,8 @@ is the other's best hit. AAI is the mean identity of all orthologs (averaged ove
 Searches use BLASTP (`--program blast`, default) or DIAMOND (`--program diamond`, default sensitivity
 `very-sensitive`, chosen because it is closest to BLASTP: +0.07 AAI on average, at half the run time).
 
-`AAI_results.tsv`: AAI, SD, orthologs, proteins1, proteins2, OF = orthologs / min(proteins1, proteins2) × 100.
+`AAI_results.tsv`: AAI, SD, orthologs, proteins1, proteins2, OF = orthologs / min(proteins1, proteins2) × 100,
+OF1 and OF2 = orthologs / proteins1 (proteins2) × 100, the share of each proteome that has an ortholog.
 
 ### POCP
 
@@ -130,6 +172,9 @@ Qin et al. (2014, *J Bacteriol*): a protein is *conserved* if it has a hit in th
 [POCP-nf](https://github.com/hoelzer/pocp), the alignable region is the alignment length relative to the
 query length, so results are directly comparable with POCP-nf. `--program diamond` is available for speed
 (< 1 POCP point from BLASTP on the test genomes).
+
+`POCP_results.tsv`: POCP, conserved1, conserved2, proteins1, proteins2, conserved_frac1 and conserved_frac2
+= conserved1 / proteins1 (conserved2 / proteins2) × 100.
 
 ### 16S rRNA
 
@@ -196,6 +241,8 @@ ANI, AAI and POCP can also be computed **in your browser**, with nothing to inst
 your sequences: see [`web_tool/`](web_tool/) (deployed with GitHub Pages). It runs the same code as the
 command-line tool — BLAST+/DIAMOND compiled to WebAssembly and GenoDist's Python code in Pyodide — and gives
 identical results on the test genomes. It is meant for small sets (up to ~10–20 bacterial genomes).
+It draws the same plots (scatter plots, dot plots, identity profiles, linear synteny) for any genome chosen
+as reference.
 
 ## 🧪 Development and tests
 
@@ -219,6 +266,7 @@ If you use GenoDist, please also cite the methods and tools behind the analyses 
 * **Marker genes** — GTDB-Tk (Chaumeil et al. 2022); UBCG (Na et al. 2018); Moody et al. 2022;
   Pfam; TIGRFAMs; HMMER (Eddy 2011)
 * **Pan-genome** — OrthoFinder (Emms & Kelly); Panaroo (Tonkin-Hill et al. 2020)
+* **Comparison plots** — minimap2 (Li 2018), for skani runs
 * **Common** — BLAST+ (Camacho et al. 2009); DIAMOND (Buchfink et al. 2021); Prodigal (Hyatt et al. 2010);
   IQ-TREE (Minh et al. 2020); FastTree 2 (Price et al. 2010); Snakemake (Mölder et al. 2021)
 

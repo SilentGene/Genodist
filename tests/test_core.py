@@ -93,9 +93,10 @@ def test_ani_tables_roundtrip(tmp_path):
     table, matrix = tmp_path / "t.tsv", tmp_path / "m.tsv"
     write_ani_tables(results, ["a", "b", "c"], table, matrix)
     rows = table.read_text().splitlines()
-    assert rows[0] == "genome1\tgenome2\tANI\tAF"
+    assert rows[0] == "genome1\tgenome2\tANI\tAF\tAF1\tAF2"
     assert len(rows) == 1 + 6
-    assert "a\tc\tNA\tNA" in rows
+    assert "a\tb\t97.0000\t88.50\t88.50\t90.00" in rows  # AF2 from the b -> a direction
+    assert "a\tc\tNA\tNA\tNA\tNA" in rows
     m = [line.split("\t") for line in matrix.read_text().splitlines()]
     assert m[0] == ["genome", "a", "b", "c"]
     assert m[1] == ["a", "100", "97.0000", "NA"]
@@ -142,6 +143,8 @@ def test_aai_pair(tmp_path):
     assert r.aai == pytest.approx(85.0)
     assert r.sd == pytest.approx(6.0)  # population SD of [91, 79]
     assert r.of == pytest.approx(50.0)  # 2 / min(10, 4)
+    assert (r.of1, r.of2) == pytest.approx((20.0, 50.0))  # 2 / 10, 2 / 4
+    assert (r.swapped().of1, r.swapped().of2) == pytest.approx((50.0, 20.0))
     assert r.swapped() == AaiResult("B", "A", r.aai, r.sd, 2, 4, 10, 50.0)
 
 
@@ -160,6 +163,6 @@ def test_aai_tables(tmp_path):
     table, matrix = tmp_path / "t.tsv", tmp_path / "m.tsv"
     write_aai_tables([r], ["a", "b"], table, matrix)
     rows = table.read_text().splitlines()
-    assert rows[0] == "genome1\tgenome2\tAAI\tSD\torthologs\tproteins1\tproteins2\tOF"
-    assert rows[2] == "b\ta\t85.0000\t6.0000\t2\t4\t10\t50.00"
+    assert rows[0] == "genome1\tgenome2\tAAI\tSD\torthologs\tproteins1\tproteins2\tOF\tOF1\tOF2"
+    assert rows[2] == "b\ta\t85.0000\t6.0000\t2\t4\t10\t50.00\t50.00\t20.00"
     assert matrix.read_text().splitlines()[1:] == ["a\t100\t85.0000", "b\t85.0000\t100"]

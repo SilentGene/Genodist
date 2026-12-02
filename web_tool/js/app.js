@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // GenoDist web: ANI (ANIb), AAI and POCP computed entirely in the browser.
 import { renderHeatmap } from "./heatmap.js";
+import { renderDotplot, renderLinear, renderProfile, renderScatter, svgBlob } from "./plots.js";
 import { Py } from "./py.js";
 import { ToolPool } from "./pool.js";
 
@@ -10,6 +11,8 @@ const FASTA_EXT = /\.(fna|fa|fasta|fas|fsa|ffn|faa)$/i;
 const AAI_OPTS = { min_identity: 30, min_coverage: 70, max_evalue: 1e-5 }; // CLI defaults (CompareM)
 const POCP_OPTS = { min_identity: 40, min_coverage: 50, max_evalue: 1e-5 }; // CLI defaults (Qin et al. 2014)
 const LABELS = { ANI: "ANI (%)", AAI: "AAI (%)", POCP: "POCP (%)" };
+const SYNTENY_MAX = 6; // as SYNTENY_MAX_GENOMES in genodist/core/synteny.py
+const SOURCE = { ANI: "ANIb fragments (1020 nt)", genes: "reciprocal best hits (genes)" };
 // Absolute paths: lazily loaded biowasm tools do not start in the shared data directory
 const D = "/shared/data/";
 
@@ -55,6 +58,7 @@ async function addFiles(files) {
     try {
       const text = await readText(file);
       const info = await py.json("inspect_fasta", text);
+      if (info.type === "dna") await py.call("register_genome", name, text);
       state.genomes.push({ name, text, ...info });
     } catch (e) {
       log(`could not read ${file.name}: ${e.message}`);
@@ -69,7 +73,7 @@ function renderInputs() {
   tbody.innerHTML = "";
   for (const g of state.genomes) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td></td><td>${g.type}</td><td class="num">${g.sequences.toLocaleString()}</td>
+    tr.innerHTML = `<td></td><td>${g.type === "dna" ? "genome" : "proteome"}</td><td class="num">${g.sequences.toLocaleString()}</td>
       <td class="num">${g.length.toLocaleString()}</td><td><button class="link" aria-label="remove">remove</button></td>`;
     tr.firstChild.textContent = g.name;
     tr.querySelector("button").onclick = () => {
@@ -128,12 +132,17 @@ async function runAni(pool, names, byName) {
 
 async function runProteins(pool, names, byName, program) {
   const prot = {}, count = {};
+  let coordinates = true;
   for (const n of names) {
     const g = byName[n];
     log(g.type === "dna" ? `predicting genes in ${n} (pyrodigal)` : `preparing proteins of ${n}`);
-    prot[n] = await py.call(g.type === "dna" ? "predict_proteins" : "clean_proteins", g.text);
+    const r = await py.json(g.type === "dna" ? "predict_proteins" : "clean_proteins", n, g.text);
+    prot[n] = r.faa;
+    coordinates &&= r.coordinates;
     count[n] = await py.call("count_proteins", prot[n]);
   }
+  if (!coordinates) log("gene-order plots skipped: protein headers have no Prodigal-style coordinates");
+  state.geneCoordinates = coordinates;
   const fields = settings.search_outfmt.split(" ");
   const hits = Object.fromEntries(names.map((n) => [n, {}]));
   const jobs = [];
@@ -189,15 +198,18 @@ async function run() {
     const pairs = names.length * (names.length - 1);
     progressDone = 0;
     progressTotal = (doAni ? pairs : 0) + (doAai || doPocp ? pairs : 0);
-    const workers = Number($("#workers").value);
+    const workers = workerCount();
     setStatus(`Starting ${workers} worker(s)…`);
     const pool = new ToolPool(workers);
     await pool.init();
-    if (doAni) await show("ANI", names, await runAni(pool, names, byName));
+    await py.call("reset");
+    if (doAni) await show("ANI", names, await runAni(pool, names, byName), "ANI");
     if (doAai || doPocp) {
       const { aai, pocp } = await runProteins(pool, names, byName, program);
-      if (doAai) await show("AAI", names, aai);
-      if (doPocp) await show("POCP", names, pocp);
+      const genes = state.geneCoordinates ? "genes" : null;
+      // gene-order plots once: with AAI, or with POCP when AAI was not run
+      if (doAai) await show("AAI", names, aai, genes);
+      if (doPocp) await show("POCP", names, pocp, doAai ? null : genes);
     }
     const secs = (performance.now() - t0) / 1000;
     setStatus(`Done in ${secs < 60 ? secs.toFixed(0) + " s" : (secs / 60).toFixed(1) + " min"}.`, "ok");
@@ -212,12 +224,13 @@ async function run() {
   }
 }
 
-async function show(metric, names, pairs) {
+async function show(metric, names, pairs, synteny) {
   const rep = await py.json("report", metric, JSON.stringify(names), JSON.stringify(pairs));
   state.results[metric] = rep;
   const sec = document.createElement("section");
   sec.className = "result";
-  sec.innerHTML = `<h2>${metric}</h2><p class="note"></p><div class="heatmap"></div><div class="downloads"></div>`;
+  sec.innerHTML = `<h2>${metric}</h2><p class="note"></p><div class="heatmap"></div><div class="downloads"></div>
+    <h3>All pairs</h3><p class="note scatter-note"></p><div class="figure scatter"></div>`;
   sec.querySelector(".note").textContent = {
     ANI: "ANIb (Goris et al. 2007; blastn of 1020-nt fragments). Directional: rows are the query genome.",
     AAI: `Reciprocal best hits (CompareM): identity ≥ ${AAI_OPTS.min_identity}%, query coverage ≥ ${AAI_OPTS.min_coverage}%, e-value ≤ 1e-5.`,
@@ -233,12 +246,93 @@ async function show(metric, names, pairs) {
     a.textContent = name;
     dl.appendChild(a);
   }
+  sec.querySelector(".scatter-note").textContent = {
+    ANI: "Every ordered pair: ANI against the fraction of genome1 that aligned. Lines: 95% ANI and 60% AF (species).",
+    AAI: "Every pair: AAI against the fraction of proteins with an ortholog (smaller proteome).",
+    POCP: "Every pair: POCP against the ratio of proteome sizes (POCP tends to be lower for proteomes of very different size). Line: 50% (genus).",
+  }[metric];
+  renderScatter(sec.querySelector(".scatter"), rep.scatter, metric);
+  addDownload(sec.querySelector(".scatter"), `${metric}_scatter.svg`);
+  if (synteny) await showSynteny(sec, metric, names, synteny);
+}
+
+function addDownload(figure, filename) {
+  const a = document.createElement("a");
+  a.className = "svg-download";
+  a.textContent = filename;
+  a.href = "#";
+  a.onclick = (e) => {
+    e.preventDefault();
+    const url = URL.createObjectURL(svgBlob(figure));
+    const link = Object.assign(document.createElement("a"), { href: url, download: filename });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  figure.after(a);
+}
+
+function select(cls, options, value) {
+  const s = document.createElement("select");
+  s.className = cls;
+  for (const [v, label] of options) s.appendChild(Object.assign(document.createElement("option"), { value: v, textContent: label }));
+  s.value = value;
+  return s;
+}
+
+// Dot plots, identity profiles (ANI) and the linear synteny plot, drawn on demand from the alignments
+// kept in the Python worker; any genome can be the reference (the command-line tool makes these
+// automatically for up to SYNTENY_MAX genomes, or with --reference).
+async function showSynteny(sec, metric, names, kind) {
+  const box = document.createElement("div");
+  box.className = "synteny";
+  const few = names.length <= SYNTENY_MAX;
+  box.innerHTML = `<h3>Genome comparison</h3>
+    <p class="note">${SOURCE[kind]}. Blue: same orientation; orange: inverted. ${few ? "" : `With more than ${SYNTENY_MAX} genomes the linear plot shows the reference and its ${SYNTENY_MAX - 1} closest genomes.`}</p>
+    <div class="options"><label>Reference </label><label>Dot plot against </label></div>
+    <div class="figure linear"></div><div class="figure dotplot"></div>${kind === "ANI" ? '<div class="figure profile"></div>' : ""}`;
+  sec.appendChild(box);
+  const [refLabel, qLabel] = box.querySelectorAll(".options label");
+  const ref = select("ref", [...(few ? [["", "all genomes"]] : []), ...names.map((n) => [n, n])], few ? "" : names[0]);
+  const qry = select("qry", names.map((n) => [n, n]), names[1]);
+  refLabel.appendChild(ref);
+  qLabel.appendChild(qry);
+  const figs = { linear: box.querySelector(".linear"), dotplot: box.querySelector(".dotplot"), profile: box.querySelector(".profile") };
+  for (const [k, f] of Object.entries(figs)) if (f) addDownload(f, `${metric}_${k}.svg`);
+  const draw = async () => {
+    const r = ref.value || names[0];
+    let q = qry.value;
+    if (q === r) q = qry.value = names.find((n) => n !== r);
+    try {
+      const lin = await py.json("linear", kind, metric, ref.value || null);
+      renderLinear(figs.linear, lin, `${SOURCE[kind]}; genomes in ${metric} UPGMA order; darker = higher identity`);
+      const dp = await py.json("dotplot", kind, q, r, metric);
+      renderDotplot(figs.dotplot, dp, q, r, `${dp.segments.length.toLocaleString()} ${SOURCE[kind]}`);
+      if (figs.profile) renderProfile(figs.profile, await py.json("profile", r));
+    } catch (e) {
+      log(`comparison plots: ${e.message}`);
+    }
+  };
+  ref.onchange = qry.onchange = draw;
+  await draw();
+  state.plots = (state.plots || 0) + 1;
 }
 
 // ------------------------------------------------------------------ UI ---
-const cores = navigator.hardwareConcurrency || 2;
-$("#workers").value = String(Math.max(1, Math.min(4, cores - 1)));
-$("#workers").max = String(Math.max(1, cores));
+const cores = Math.max(1, navigator.hardwareConcurrency || 2);
+const DEFAULT_WORKERS = Math.max(1, Math.min(4, cores - 1));
+$("#workers").value = String(DEFAULT_WORKERS);
+$("#workers").max = String(cores);
+
+// Each worker loads its own copy of the WebAssembly tools and of the genomes it uses, so more
+// workers than CPU cores only costs memory. Empty or invalid input falls back to the default
+// (an empty pool would never start a task).
+function workerCount() {
+  const input = $("#workers");
+  const n = Math.floor(Number(input.value));
+  const workers = Number.isFinite(n) && n >= 1 ? Math.min(n, cores) : DEFAULT_WORKERS;
+  input.value = String(workers);
+  return workers;
+}
 $("#files").addEventListener("change", (e) => addFiles([...e.target.files]).then(() => (e.target.value = "")));
 const drop = $("#drop");
 drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
@@ -246,4 +340,4 @@ drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles([...e.dataTransfer.files]); });
 $("#run").addEventListener("click", run);
 setStatus("Loading Python (Pyodide)…");
-pyReady.then(() => setStatus("Ready. Add 2 or more FASTA files.")).catch((e) => setStatus(`Could not load Pyodide: ${e.message}`, "error"));
+pyReady.then(() => setStatus("Ready. Add two or more FASTA files.")).catch((e) => setStatus(`Could not load Pyodide: ${e.message}`, "error"));

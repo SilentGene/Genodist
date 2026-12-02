@@ -15,6 +15,7 @@ from rich.table import Table
 
 from genodist import __version__
 from genodist.inputs import DNA_EXTS, PROTEIN_EXTS, InputError, discover
+from genodist.core.synteny import SYNTENY_MAX_GENOMES, module_plan, plot_outputs, summary_outputs
 from genodist.core.tree import output_files
 from genodist.runner import available_cpus, run, snakemake_command, write_config
 
@@ -100,10 +101,15 @@ _DESCRIPTIONS = {
     "NJ.nwk": "neighbour-joining tree (Newick)",
     "heatmap.pdf": "clustered heatmap",
     "heatmap.png": "clustered heatmap",
+    "clusters.tsv": "genome clusters at the species/genus threshold",
+    "scatter.pdf": "scatter plot of all pairs",
+    "scatter.png": "scatter plot of all pairs",
 }
 
 
 def _describe(filename: str) -> str:
+    if filename.startswith("plots/"):
+        return "dot plots, identity profiles and linear synteny plot"
     return _DESCRIPTIONS.get(filename.split("_", 1)[-1], "")
 
 
@@ -161,6 +167,41 @@ def _execute(
     console.print(table)
 
 
+# ----------------------------------------------------- comparison plots ---
+class SyntenyPolicy(str, Enum):
+    auto = "auto"
+    always = "always"
+    never = "never"
+
+
+SyntenyOpt = Annotated[
+    SyntenyPolicy,
+    typer.Option(
+        "--synteny",
+        help=f"Dot plots, identity profiles and linear synteny plot: [bold]auto[/bold] = for up to "
+        f"{SYNTENY_MAX_GENOMES} genomes or with --reference; [bold]always[/bold]: every pair; [bold]never[/bold].",
+    ),
+]
+ReferenceOpt = Annotated[
+    str | None,
+    typer.Option(
+        "-r", "--reference", help="Reference genome (name) for the synteny plots: every other genome is compared "
+        f"with it, and the linear plot shows it with its {SYNTENY_MAX_GENOMES - 1} closest genomes.",
+        show_default=False,
+    ),
+]  # fmt: skip
+
+
+def _plots(mode: str, input_type: str, found: dict, policy: SyntenyPolicy, reference: str | None) -> tuple:
+    """(summary text, result files, config options) of the comparison plots."""
+    if reference is not None and reference not in found:
+        _fail(f"--reference {reference!r} is not one of the input genomes: {', '.join(sorted(found)[:10])} ...")
+    plan = module_plan(mode, input_type, found, policy.value, reference)
+    metric = mode.upper()
+    files = summary_outputs(metric) + ([f"plots/{metric}/"] if plot_outputs(metric, plan) else [])
+    return plan.note, files, {"synteny": policy.value, "synteny_reference": reference}
+
+
 # --------------------------------------------------------------- commands ---
 class AniMethod(str, Enum):
     anib = "anib"
@@ -180,6 +221,8 @@ def ani(
             "[bold]skani[/bold]: fast, for many genomes; pairs below ~80% ANI are reported as NA.",
         ),
     ] = AniMethod.anib,
+    synteny: SyntenyOpt = SyntenyPolicy.auto,
+    reference: ReferenceOpt = None,
     ext: ExtOpt = None,
     threads: ThreadsOpt = None,
     dry_run: DryRunOpt = False,
@@ -190,11 +233,14 @@ def ani(
         found = discover(genomes, ext, DNA_EXTS)
     except InputError as e:
         _fail(str(e))
+    note, plot_files, plot_options = _plots("ani", "dna", found, synteny, reference)
+    if method is AniMethod.skani and plot_files[-1].startswith("plots/"):
+        note += " (minimap2 alignments)"
     _execute(
         ctx, "ani", "dna", found, output, threads, dry_run, verbose,
-        summary={"Input": genomes, "Method": method.value},
-        results=output_files("ANI"),
-        options={"ani_method": method.value},
+        summary={"Input": genomes, "Method": method.value, "Synteny plots": note},
+        results=output_files("ANI") + plot_files,
+        options={"ani_method": method.value, **plot_options},
     )  # fmt: skip
 
 
@@ -267,6 +313,8 @@ def aai(
     min_identity: MinIdentityOpt = 30.0,
     min_coverage: MinCoverageOpt = 70.0,
     evalue: EvalueOpt = 1e-5,
+    synteny: SyntenyOpt = SyntenyPolicy.auto,
+    reference: ReferenceOpt = None,
     ext: ExtOpt = None,
     threads: ThreadsOpt = None,
     dry_run: DryRunOpt = False,
@@ -274,15 +322,18 @@ def aai(
 ) -> None:
     """Average Amino-acid Identity from reciprocal best hits (CompareM-style; blastp or DIAMOND)."""
     found, input_type, src = _protein_inputs(genomes, proteins, ext)
+    note, plot_files, plot_options = _plots("aai", input_type, found, synteny, reference)
     _execute(
         ctx, "aai", input_type, found, output, threads, dry_run, verbose,
         summary={
             "Input": src,
             "Program": _search_summary(program, sensitivity),
             "Thresholds": f"identity >= {min_identity}%, coverage >= {min_coverage}%, e-value <= {evalue:g}",
+            "Synteny plots": note,
         },
-        results=output_files("AAI"),
+        results=output_files("AAI") + plot_files,
         options={
+            **plot_options,
             "search_program": program.value,
             "diamond_sensitivity": sensitivity.value,
             "search_evalue": evalue,
@@ -310,6 +361,8 @@ def pocp(
         ),
     ] = 50.0,
     evalue: Annotated[float, typer.Option("--evalue", min=0, help="A hit must have e-value < this.")] = 1e-5,
+    synteny: SyntenyOpt = SyntenyPolicy.auto,
+    reference: ReferenceOpt = None,
     ext: ExtOpt = None,
     threads: ThreadsOpt = None,
     dry_run: DryRunOpt = False,
@@ -317,15 +370,18 @@ def pocp(
 ) -> None:
     """Percentage Of Conserved Proteins (Qin et al. 2014; ~50% suggests the genus boundary)."""
     found, input_type, src = _protein_inputs(genomes, proteins, ext)
+    note, plot_files, plot_options = _plots("pocp", input_type, found, synteny, reference)
     _execute(
         ctx, "pocp", input_type, found, output, threads, dry_run, verbose,
         summary={
             "Input": src,
             "Program": _search_summary(program, sensitivity),
             "Thresholds": f"identity > {min_identity}%, coverage > {min_coverage}%, e-value < {evalue:g}",
+            "Synteny plots": note,
         },
-        results=output_files("POCP"),
+        results=output_files("POCP") + plot_files,
         options={
+            **plot_options,
             "search_program": program.value,
             "diamond_sensitivity": sensitivity.value,
             "search_evalue": evalue,

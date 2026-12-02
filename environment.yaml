@@ -19,6 +19,7 @@ dependencies:
   - diamond >=2.1
   - prodigal >=2.6
   - skani >=0.2
+  - minimap2 >=2.26
   - barrnap >=0.9
   - hmmer >=3.3
   - mafft >=7.5

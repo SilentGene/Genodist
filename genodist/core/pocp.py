@@ -11,6 +11,7 @@ Qin et al. (2014) J Bacteriol 196:2210-2215, doi:10.1128/JB.01688-14:
   total numbers of proteins in the two genomes.
 
 POCP is symmetric. Qin et al. proposed ~50 % as a genus boundary.
+The result table also gives C1 / T1 and C2 / T2 (``conserved_frac1``, ``conserved_frac2``, %).
 The thresholds are strict inequalities, as in the paper. The "alignable region" is taken as
 the BLAST alignment length (``length``, gaps included) relative to ``qlen``, as in POCP-nf
 (https://github.com/hoelzer/pocp), the most widely used implementation, so that results are
@@ -27,7 +28,9 @@ from genodist.core.tables import fmt, parse_float, write_matrix
 POCP_MAX_EVALUE = 1e-5
 POCP_MIN_IDENTITY = 40.0
 POCP_MIN_COVERAGE = 50.0
-RESULT_COLUMNS = ("genome1", "genome2", "POCP", "conserved1", "conserved2", "proteins1", "proteins2")
+RESULT_COLUMNS = (
+    "genome1", "genome2", "POCP", "conserved1", "conserved2", "proteins1", "proteins2", "conserved_frac1", "conserved_frac2",
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,15 @@ class PocpResult:
     conserved2: int
     proteins1: int
     proteins2: int
+
+    @property
+    def conserved_frac1(self) -> float:
+        """% of the proteins of genome1 conserved in genome2."""
+        return 100.0 * self.conserved1 / self.proteins1 if self.proteins1 else math.nan
+
+    @property
+    def conserved_frac2(self) -> float:
+        return 100.0 * self.conserved2 / self.proteins2 if self.proteins2 else math.nan
 
     def swapped(self) -> "PocpResult":
         return PocpResult(
@@ -88,7 +100,8 @@ def pocp_pair(
 
 
 def _row(r: PocpResult) -> list[str]:
-    return [r.genome1, r.genome2, fmt(r.pocp, 4), str(r.conserved1), str(r.conserved2), str(r.proteins1), str(r.proteins2)]
+    return [r.genome1, r.genome2, fmt(r.pocp, 4), str(r.conserved1), str(r.conserved2), str(r.proteins1), str(r.proteins2),
+            fmt(r.conserved_frac1, 2), fmt(r.conserved_frac2, 2)]  # fmt: skip
 
 
 def write_pocp_pair(path: str | Path, result: PocpResult) -> None:

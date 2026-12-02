@@ -26,7 +26,7 @@ function el(name, attrs = {}, text) {
   return e;
 }
 
-export function renderHeatmap(container, { names, values, order, label, query }) {
+export function renderHeatmap(container, { names, values, order, label, query, coverage, coverage_label }) {
   container.innerHTML = "";
   const n = names.length;
   const cell = n <= 12 ? 46 : n <= 30 ? 30 : Math.max(6, Math.floor(760 / n));
@@ -64,10 +64,16 @@ export function renderHeatmap(container, { names, values, order, label, query })
       const fill = v === null ? "var(--na)" : color(scale(v));
       const rect = el("rect", { x: left + c * cell + 1, y: top + r * cell + 1, width: cell - 2, height: cell - 2,
                                 fill, rx: cell > 12 ? 3 : 0, class: "cell" });  // prettier-ignore
-      const text = `${names[i]} vs ${names[j]}: ${v === null ? "NA (not estimated)" : v.toFixed(2)}`;
+      let text = `${names[i]} vs ${names[j]}: ${v === null ? "NA (not estimated)" : v.toFixed(2)}`;
+      if (query && i !== j) text += `  (row = ${query})`;
+      const cov = i !== j && coverage?.[i]?.[j];
+      if (cov) {
+        const pct = (x) => (x === null ? "NA" : `${x.toFixed(1)}%`);
+        text += `\n${coverage_label}: ${pct(cov[0])} of ${names[i]}, ${pct(cov[1])} of ${names[j]}`;
+      }
       rect.addEventListener("mousemove", (e) => {
         tip.hidden = false;
-        tip.textContent = query && i !== j ? `${text}  (row = ${query})` : text;
+        tip.textContent = text;
         const b = container.getBoundingClientRect();
         tip.style.left = `${e.clientX - b.left + 12}px`;
         tip.style.top = `${e.clientY - b.top + 12}px`;

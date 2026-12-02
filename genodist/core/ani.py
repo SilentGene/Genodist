@@ -13,11 +13,15 @@ JSpecies / pyani (``pyani.anib.parse_blast_tab``):
 * ANI is the mean BLAST percent identity of the kept hits;
 * the alignment fraction (AF) is the sum of their ``length - gaps`` over the query genome length.
 
+Result table: ``AF`` (= ``AF1``) is the fraction of genome1 aligned to genome2 in this direction;
+``AF2`` is the fraction of genome2 aligned to genome1, from the reverse direction.
+
 ANIb is directional (query vs reference); both directions are computed.
 """
 
 import csv
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,7 +35,7 @@ ANIB_MIN_IDENTITY = 0.3
 ANIB_BLASTN_OUTFMT = "6 qseqid sseqid length mismatch pident nident qlen slen qstart qend sstart send positive ppos gaps"
 ANIB_BLASTN_ARGS = "-task blastn -xdrop_gap_final 150 -dust no -evalue 1e-15 -max_target_seqs 1"
 
-RESULT_COLUMNS = ("genome1", "genome2", "ANI", "AF")
+RESULT_COLUMNS = ("genome1", "genome2", "ANI", "AF", "AF1", "AF2")
 
 
 @dataclass(frozen=True)
@@ -58,9 +62,26 @@ def parse_anib_blast(
 
     ``blast_tab`` must use :data:`ANIB_BLASTN_OUTFMT`. ``ani_percent`` is NaN if no fragment passes.
     """
-    used: set[str] = set()
+    n = 0
     pid_sum = 0.0
     aligned = 0
+    for cols in anib_fragment_hits(blast_tab, min_coverage, min_identity):
+        n += 1
+        pid_sum += float(cols[4])
+        aligned += int(cols[2]) - int(cols[14])
+    if not n:
+        return math.nan, 0.0, 0
+    af = 100.0 * aligned / query_length if query_length > 0 else 0.0
+    return pid_sum / n, af, n
+
+
+def anib_fragment_hits(
+    blast_tab: str | Path,
+    min_coverage: float = ANIB_MIN_COVERAGE,
+    min_identity: float = ANIB_MIN_IDENTITY,
+) -> Iterator[list[str]]:
+    """The hit used for each fragment (first passing hit), as split :data:`ANIB_BLASTN_OUTFMT` columns."""
+    used: set[str] = set()
     with open(blast_tab) as fh:
         for line in fh:
             cols = line.rstrip("\n").split("\t")
@@ -73,12 +94,7 @@ def parse_anib_blast(
             aln_len = length - gaps
             if aln_len / qlen > min_coverage and (aln_len - mismatch) / qlen > min_identity:
                 used.add(qseqid)
-                pid_sum += float(cols[4])
-                aligned += aln_len
-    if not used:
-        return math.nan, 0.0, 0
-    af = 100.0 * aligned / query_length if query_length > 0 else 0.0
-    return pid_sum / len(used), af, len(used)
+                yield cols
 
 
 def parse_skani_edges(path: str | Path, file_to_name: dict[str, str]) -> list[AniResult]:
@@ -121,5 +137,7 @@ def write_ani_tables(results: list[AniResult], names: list[str], table_path, mat
                 if q == ref:
                     continue
                 r = by_pair.get((q, ref), AniResult(q, ref, math.nan, math.nan))
-                fh.write(f"{q}\t{ref}\t{_fmt(r.ani, 4)}\t{_fmt(r.af, 2)}\n")
+                back = by_pair.get((ref, q))
+                af2 = _fmt(back.af if back else math.nan, 2)
+                fh.write(f"{q}\t{ref}\t{_fmt(r.ani, 4)}\t{_fmt(r.af, 2)}\t{_fmt(r.af, 2)}\t{af2}\n")
     write_matrix({k: r.ani for k, r in by_pair.items()}, names, matrix_path)

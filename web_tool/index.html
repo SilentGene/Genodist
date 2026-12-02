@@ -5,61 +5,106 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GenoDist web</title>
-  <meta name="description" content="ANI, AAI and POCP between genomes, computed in your browser.">
+  <meta name="description" content="ANI, AAI and POCP between genomes, computed in your browser. Sequences are never uploaded.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="style.css">
   <script src="https://biowasm.com/cdn/v3/aioli.js"></script>
+  <script type="module" src="js/hero.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <header>
-    <h1>GenoDist <span>web</span></h1>
-    <p>Average nucleotide identity (ANIb), average amino-acid identity (AAI) and percentage of conserved
-      proteins (POCP) between genomes — computed <strong>entirely in your browser</strong>. Your sequences are
-      never uploaded. Suited to small sets (up to ~10–20 bacterial genomes); for larger sets use the
-      <a href="https://github.com/SilentGene/Genodist">command-line tool</a>, which gives identical results.</p>
+  <header class="bar">
+    <a class="wordmark" href="./">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="3" y="6" width="26" height="3" rx="1.5" class="mk-track"/>
+        <rect x="3" y="23" width="26" height="3" rx="1.5" class="mk-track"/>
+        <path d="M5 9 C5 16 9 16 9 23 L15 23 C15 16 11 16 11 9 Z" class="mk-fwd"/>
+        <path d="M15 9 C15 16 27 16 27 23 L21 23 C21 16 21 16 21 9 Z" class="mk-rev"/>
+      </svg>
+      GenoDist
+    </a>
+    <nav>
+      <a href="https://github.com/SilentGene/Genodist#readme">Command-line tool</a>
+      <a href="https://github.com/SilentGene/Genodist">Source</a>
+    </nav>
   </header>
 
+  <section class="hero">
+    <div class="hero-text">
+      <h1>Compare genomes without uploading them.</h1>
+      <p class="lede">Average nucleotide identity (ANIb), average amino-acid identity (AAI) and the percentage of
+        conserved proteins (POCP), with heatmaps, trees and synteny plots. Everything runs on this computer.</p>
+      <ul class="facts">
+        <li><strong>Same results as the command-line tool.</strong> The same Python code, BLAST+ 2.17 and DIAMOND 2.2.8.</li>
+        <li><strong>Private by design.</strong> Files are read locally; nothing is sent to a server.</li>
+        <li><strong>For small sets.</strong> Up to about 20 bacterial genomes. Larger sets belong on the
+          <a href="https://github.com/SilentGene/Genodist">command line</a>.</li>
+      </ul>
+    </div>
+    <figure class="hero-figure">
+      <svg id="hero-figure" viewBox="0 0 560 300" role="img" aria-label="Illustration: three genomes joined by shared blocks"></svg>
+      <figcaption>Three genomes and the blocks they share: blue where the order is kept, orange where a
+        segment is inverted.</figcaption>
+    </figure>
+  </section>
+
   <main>
-    <section class="panel">
-      <h2>1. Genomes</h2>
-      <label id="drop" class="drop">
-        <input id="files" type="file" multiple accept=".fna,.fa,.fasta,.fas,.fsa,.ffn,.faa,.gz">
-        <span>Drop FASTA files here or <u>choose files</u> — one genome (or one proteome) per file, optionally gzipped.</span>
-      </label>
-      <table id="genomes" hidden>
-        <thead><tr><th>Name</th><th>Type</th><th class="num">Sequences</th><th class="num">Length</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <p id="input-note" class="note"></p>
+    <section class="step">
+      <h2><span class="n">1</span> Genomes</h2>
+      <div class="step-body">
+        <label id="drop" class="drop">
+          <input id="files" type="file" multiple accept=".fna,.fa,.fasta,.fas,.fsa,.ffn,.faa,.gz">
+          <span class="drop-main">Drop FASTA files here, or <u>choose files</u></span>
+          <span class="drop-sub">One genome or one proteome per file; gzipped files are fine.</span>
+        </label>
+        <table id="genomes" hidden>
+          <thead><tr><th>Name</th><th>Type</th><th class="num">Sequences</th><th class="num">Length (bp)</th><th><span class="sr">Remove</span></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="input-note" class="note"></p>
+      </div>
     </section>
 
-    <section class="panel">
-      <h2>2. Analyses</h2>
-      <div class="options">
-        <label><input id="do-ani" type="checkbox" checked> ANI (ANIb, blastn)</label>
-        <label><input id="do-aai" type="checkbox" checked> AAI</label>
-        <label><input id="do-pocp" type="checkbox" checked> POCP</label>
-        <label>Protein search
-          <select id="program">
-            <option value="diamond" selected>DIAMOND (fast)</option>
-            <option value="blast">BLASTP (as the original methods)</option>
-          </select>
-        </label>
-        <label>Parallel workers <input id="workers" type="number" min="1" value="2"></label>
+    <section class="step">
+      <h2><span class="n">2</span> Analyses</h2>
+      <div class="step-body">
+        <fieldset class="metrics">
+          <legend class="sr">Analyses to run</legend>
+          <label class="metric"><input id="do-ani" type="checkbox" checked>
+            <span><b>ANI</b> nucleotide identity of aligned fragments (blastn)</span></label>
+          <label class="metric"><input id="do-aai" type="checkbox" checked>
+            <span><b>AAI</b> amino-acid identity of orthologs</span></label>
+          <label class="metric"><input id="do-pocp" type="checkbox" checked>
+            <span><b>POCP</b> share of conserved proteins</span></label>
+        </fieldset>
+        <div class="options">
+          <label>Protein search
+            <select id="program">
+              <option value="diamond" selected>DIAMOND (fast)</option>
+              <option value="blast">BLASTP (as the original methods)</option>
+            </select>
+          </label>
+          <label title="BLAST/DIAMOND jobs run at the same time (1 to the number of CPU cores). Results do not depend on it; more workers use more memory.">Parallel workers <input id="workers" type="number" min="1" step="1" value="2"></label>
+        </div>
+        <div class="run-row">
+          <button id="run" class="primary" disabled>Run analyses</button>
+          <p id="status" role="status"></p>
+        </div>
+        <progress id="progress" value="0" max="1"></progress>
+        <details><summary>Log</summary><div id="log"></div></details>
       </div>
-      <button id="run" class="primary" disabled>Run</button>
-      <progress id="progress" value="0" max="1"></progress>
-      <p id="status" role="status"></p>
-      <details><summary>Log</summary><div id="log"></div></details>
     </section>
 
     <div id="results"></div>
+    <p class="empty">Load at least two genomes and run the analyses; the results appear here.</p>
   </main>
 
   <footer>
-    GenoDist · AGPL-3.0-or-later · BLAST+ and DIAMOND via <a href="https://biowasm.com">biowasm</a>,
-    Python via <a href="https://pyodide.org">Pyodide</a>, gene prediction with
-    <a href="https://github.com/althonos/pyrodigal">pyrodigal</a>.
+    <p>GenoDist, AGPL-3.0-or-later. BLAST+ and DIAMOND through <a href="https://biowasm.com">biowasm</a>,
+      Python through <a href="https://pyodide.org">Pyodide</a>, gene prediction with
+      <a href="https://github.com/althonos/pyrodigal">pyrodigal</a>.</p>
   </footer>
 </body>
 </html>

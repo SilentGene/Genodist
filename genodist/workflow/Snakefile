@@ -45,6 +45,11 @@ elif MODE == "pangenome":
 include: "rules/report.smk"
 
 
+if MODE in ("ani", "aai", "pocp"):
+
+    include: "rules/synteny.smk"
+
+
 # Must live in the main Snakefile: Snakemake ignores default targets defined in included files.
 rule all:
     input:

@@ -11,7 +11,6 @@
   <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="style.css">
   <script src="https://biowasm.com/cdn/v3/aioli.js"></script>
-  <script type="module" src="js/hero.js"></script>
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
@@ -31,23 +30,11 @@
     </nav>
   </header>
 
-  <section class="hero">
-    <div class="hero-text">
-      <h1>Compare genomes without uploading them.</h1>
-      <p class="lede">Average nucleotide identity (ANIb), average amino-acid identity (AAI) and the percentage of
-        conserved proteins (POCP), with heatmaps, trees and synteny plots. Everything runs on this computer.</p>
-      <ul class="facts">
-        <li><strong>Same results as the command-line tool.</strong> The same Python code, BLAST+ 2.17 and DIAMOND 2.2.8.</li>
-        <li><strong>Private by design.</strong> Files are read locally; nothing is sent to a server.</li>
-        <li><strong>For small sets.</strong> Up to about 20 bacterial genomes. Larger sets belong on the
-          <a href="https://github.com/SilentGene/Genodist">command line</a>.</li>
-      </ul>
-    </div>
-    <figure class="hero-figure">
-      <svg id="hero-figure" viewBox="0 0 560 300" role="img" aria-label="Illustration: three genomes joined by shared blocks"></svg>
-      <figcaption>Three genomes and the blocks they share: blue where the order is kept, orange where a
-        segment is inverted.</figcaption>
-    </figure>
+  <section class="intro">
+    <h1>Compare genomes without uploading them.</h1>
+    <p>ANI, AAI and POCP with heatmaps, trees and synteny plots, computed on this computer with the same code,
+      BLAST+ 2.17 and DIAMOND 2.2.8 as the <a href="https://github.com/SilentGene/Genodist#readme">command-line tool</a>.
+      Suited to about 20 bacterial genomes.</p>
   </section>
 
   <main>

@@ -48,13 +48,15 @@ const figures = page.locator(".figure");
 const nfig = await figures.count();
 for (let i = 0; i < nfig; i++) {
   const cls = (await figures.nth(i).getAttribute("class")).replace("figure ", "");
-  const section = await figures.nth(i).evaluate((e) => e.closest(".result").querySelector("h2").textContent);
+  const section = await figures.nth(i).evaluate((e) => e.closest(".result").dataset.metric);
+  await page.click(`#tab-${section}`);
   await figures.nth(i).screenshot({ path: path.join(outdir, `plot_${section}_${cls}.png`) });
 }
 // heatmap tooltip (value and coverage of both genomes) on an off-diagonal cell of each heatmap
 const heatmaps = page.locator(".result .heatmap");
 for (let i = 0; i < (await heatmaps.count()); i++) {
-  const section = await heatmaps.nth(i).evaluate((e) => e.closest(".result").querySelector("h2").textContent);
+  const section = await heatmaps.nth(i).evaluate((e) => e.closest(".result").dataset.metric);
+  await page.click(`#tab-${section}`);
   await heatmaps.nth(i).locator("rect.cell").nth(1).hover();
   console.log(`${section} tooltip: ${(await heatmaps.nth(i).locator(".tooltip").textContent()).replace("\n", " | ")}`);
   await heatmaps.nth(i).screenshot({ path: path.join(outdir, `heatmap_${section}_hover.png`) });
@@ -62,6 +64,7 @@ for (let i = 0; i < (await heatmaps.count()); i++) {
 const svgs = await page.locator("svg.plot").count();
 const refs = page.locator(".synteny select.ref");
 if (await refs.count()) {
+  await page.click(`#tab-${await refs.first().evaluate((e) => e.closest(".result").dataset.metric)}`);
   const options = await refs.first().locator("option").allTextContents();
   await refs.first().selectOption({ label: options[options.length - 1] });
   await page.waitForTimeout(3000);

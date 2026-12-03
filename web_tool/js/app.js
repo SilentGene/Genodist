@@ -194,6 +194,7 @@ async function run() {
     const byName = Object.fromEntries(state.genomes.map((g) => [g.name, g]));
     const doAni = $("#do-ani").checked, doAai = $("#do-aai").checked, doPocp = $("#do-pocp").checked;
     if (!doAni && !doAai && !doPocp) throw new Error("select at least one analysis");
+    setupTabs(["ANI", "AAI", "POCP"].filter((m, i) => [doAni, doAai, doPocp][i]));
     const program = $("#program").value;
     const pairs = names.length * (names.length - 1);
     progressDone = 0;
@@ -216,6 +217,7 @@ async function run() {
     state.done = true;
   } catch (e) {
     setStatus(`Error: ${e.message}`, "error");
+    for (const b of document.querySelectorAll("#results [role=tab]:disabled")) b.querySelector(".tab-state").textContent = "not run";
     log(`error: ${e.stack || e.message}`);
     state.error = e.message;
   } finally {
@@ -228,15 +230,23 @@ async function show(metric, names, pairs, synteny) {
   const rep = await py.json("report", metric, JSON.stringify(names), JSON.stringify(pairs));
   state.results[metric] = rep;
   const sec = document.createElement("section");
-  sec.className = "result";
-  sec.innerHTML = `<h2>${metric}</h2><p class="note"></p><div class="heatmap"></div><div class="downloads"></div>
+  sec.className = "result inactive";
+  sec.id = `panel-${metric}`;
+  sec.dataset.metric = metric;
+  sec.setAttribute("role", "tabpanel");
+  sec.setAttribute("aria-labelledby", `tab-${metric}`);
+  sec.innerHTML = `<h2 class="sr">${metric}</h2><p class="note"></p><div class="heatmap"></div><div class="downloads"></div>
     <h3>All pairs</h3><p class="note scatter-note"></p><div class="figure scatter"></div>`;
   sec.querySelector(".note").textContent = {
     ANI: "ANIb (Goris et al. 2007; blastn of 1020-nt fragments). Directional: rows are the query genome.",
     AAI: `Reciprocal best hits (CompareM): identity ≥ ${AAI_OPTS.min_identity}%, query coverage ≥ ${AAI_OPTS.min_coverage}%, e-value ≤ 1e-5.`,
     POCP: "Qin et al. 2014: conserved proteins with e-value < 1e-5, identity > 40%, alignment > 50% of the query. ~50% suggests a genus boundary.",
   }[metric] + (rep.missing ? ` ${rep.missing} pairs were not estimated (NA).` : "");
-  $("#results").appendChild(sec);
+  $("#results .panels").appendChild(sec);
+  const tab = $(`#tab-${metric}`);
+  tab.querySelector(".tab-state").textContent = "drawing plots";
+  // the first finished analysis is shown at once; later ones wait behind their tab
+  if (!$("#results [role=tab][aria-selected=true]")) selectTab(metric);
   renderHeatmap(sec.querySelector(".heatmap"), { ...rep, label: LABELS[metric], query: metric === "ANI" ? "query" : null });
   const dl = sec.querySelector(".downloads");
   for (const [name, text] of Object.entries(rep.files)) {
@@ -254,6 +264,50 @@ async function show(metric, names, pairs, synteny) {
   renderScatter(sec.querySelector(".scatter"), rep.scatter, metric);
   addDownload(sec.querySelector(".scatter"), `${metric}_scatter.svg`);
   if (synteny) await showSynteny(sec, metric, names, synteny);
+  tab.disabled = false;
+  tab.querySelector(".tab-state").textContent = "";
+}
+
+// ---------------------------------------------------------------- tabs ---
+// One tab per analysis that was run. Inactive panels keep their width (see .result.inactive),
+// so plots drawn behind a tab are sized like the visible one.
+function setupTabs(metrics) {
+  $("#results").innerHTML = '<div class="tabs" role="tablist" aria-label="Results"></div><div class="panels"></div>';
+  const list = $("#results .tabs");
+  for (const m of metrics) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.id = `tab-${m}`;
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-controls", `panel-${m}`);
+    b.setAttribute("aria-selected", "false");
+    b.tabIndex = -1;
+    b.disabled = true;
+    b.innerHTML = `<b>${m}</b><span class="tab-state">waiting</span>`;
+    b.onclick = () => selectTab(m);
+    list.appendChild(b);
+  }
+  list.onkeydown = (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const tabs = [...list.querySelectorAll("[role=tab]")].filter((t) => !t.disabled || t.getAttribute("aria-selected") === "true");
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    const j = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1 }[e.key];
+    const next = tabs[(j + tabs.length) % tabs.length];
+    selectTab(next.id.slice(4));
+    next.focus();
+    e.preventDefault();
+  };
+}
+
+function selectTab(metric) {
+  for (const t of document.querySelectorAll("#results [role=tab]")) {
+    const on = t.id === `tab-${metric}`;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    if (on) t.disabled = false;
+  }
+  for (const p of document.querySelectorAll("#results [role=tabpanel]")) p.classList.toggle("inactive", p.id !== `panel-${metric}`);
 }
 
 function addDownload(figure, filename) {
